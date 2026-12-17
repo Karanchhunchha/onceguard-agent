@@ -1,0 +1,32 @@
+# Guarantee & threat model
+
+## What OnceGuard guarantees
+1. **With idempotency-key support OR a read-back probe**: at-most-once
+   committed effect per canonical intent, across retries and process
+   restarts (durable SQLite ledger), for every ambiguous-ack fault in the
+   fault pack (timeout/error/crash after commit).
+2. **With both**: also duplicate delivery and late commit collapse to one
+   effect (benchmark: 200/200 state-graded runs).
+3. **With neither**: duplicates after a *known* commit are blocked, and
+   ambiguous outcomes raise `UnknownOutcome` and block blind retry until a
+   human/probe reconciles. Detection + refusal, not magic.
+
+## What it does not guarantee
+- Exactly-once against a backend with no keys, no queryable status, and
+  unbounded late commits. That is impossible client-side; the two failing
+  cells in the demo (duplicate_delivery, late_commit on an unkeyed backend)
+  are the proof, kept visible on purpose.
+- Semantic intent equivalence beyond canonicalisation: "pay vendor" vs
+  "send money to vendor-42" are different intents unless the caller maps
+  them to the same structured intent. Callers own intent design.
+- Multi-process exactly-once without a shared ledger file/DB: the in-process
+  lock serialises threads; cross-process safety needs the shared SQLite
+  ledger (WAL) or a future Postgres adapter (roadmap).
+- Malicious tool servers: injected tool output is a fault we *simulate*;
+  content-level defence belongs to a guardrail layer (e.g. PromptShield).
+
+## Threats modelled
+Lost acks, duplicate transport delivery, late commits, partial batches,
+malformed acks, stale read-back probes, agent crash after ack, injected
+instructions in tool results, paraphrased retries, restart between commit
+and recording.

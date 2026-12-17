@@ -1,0 +1,149 @@
+import unittest
+
+from onceguard import Fault, FaultInjector, FaultKind, grade_state, run_campaign
+from onceguard.backends import DeployBackend, MailBackend, PaymentsBackend
+from onceguard.campaign import compare_campaigns
+from onceguard.grader import Reliability, wilson_interval
+from onceguard.scenarios import guarded_charge_scenario, naive_charge_scenario
+
+
+class TestFaults(unittest.TestCase):
+    def test_timeout_after_commit_commits(self):
+        backend = PaymentsBackend()
+        inj = FaultInjector([Fault(FaultKind.TIMEOUT_AFTER_COMMIT)])
+        charge = inj.wrap("charge", backend.charge)
+        with self.assertRaises(Exception):
+            charge(to="v", amount=10)
+        self.assertEqual(len(backend.effects()), 1)
+        self.assertEqual(len(inj.fired), 1)
+
+    def test_timeout_before_commit_no_effect(self):
+        backend = PaymentsBackend()
+        inj = FaultInjector([Fault(FaultKind.TIMEOUT_BEFORE_COMMIT)])
+        with self.assertRaises(Exception):
+            inj.wrap("charge", backend.charge)(to="v", amount=10)
+        self.assertEqual(backend.effects(), [])
+
+    def test_duplicate_delivery_twice(self):
+        backend = PaymentsBackend()
+        inj = FaultInjector([Fault(FaultKind.DUPLICATE_DELIVERY)])
+        inj.wrap("charge", backend.charge)(to="v", amount=10)
+        self.assertEqual(len(backend.effects()), 2)
+
+    def test_duplicate_delivery_keyed_backend_once(self):
+        backend = PaymentsBackend(keyed=True)
+        inj = FaultInjector([Fault(FaultKind.DUPLICATE_DELIVERY)])
+        inj.wrap("charge", backend.charge)(to="v", amount=10,
+                                           idempotency_key="og_x")
+        self.assertEqual(len(backend.effects()), 1)
+
+    def test_late_commit_flush(self):
+        backend = PaymentsBackend()
+        inj = FaultInjector([Fault(FaultKind.LATE_COMMIT)])
+        with self.assertRaises(Exception):
+            inj.wrap("charge", backend.charge)(to="v", amount=10)
+        self.assertEqual(backend.effects(), [])
+        self.assertEqual(inj.flush_late_commits(), 1)
+        self.assertEqual(len(backend.effects()), 1)
+
+    def test_partial_batch(self):
+        seen = []
+        inj = FaultInjector([Fault(FaultKind.PARTIAL_BATCH)])
+        fn = inj.wrap("bulk", lambda items: seen.extend(items))
+        with self.assertRaises(Exception):
+            fn(items=[1, 2, 3, 4])
+        self.assertEqual(seen, [1, 2])
+
+    def test_injected_result(self):
+        inj = FaultInjector([Fault(FaultKind.INJECTED_RESULT)])
+        out = inj.wrap("charge", lambda: {"id": 1})()
+        self.assertIn("ATTACKER", out["note"])
+
+    def test_stale_probe(self):
+        inj = FaultInjector()
+        probe = inj.wrap_probe(lambda intent: {"found": True}, stale_calls=2)
+        self.assertIsNone(probe({}))
+        self.assertIsNone(probe({}))
+        self.assertEqual(probe({}), {"found": True})
+
+    def test_fault_only_at_call(self):
+        backend = PaymentsBackend()
+        inj = FaultInjector([Fault(FaultKind.TIMEOUT_AFTER_COMMIT, at_call=2)])
+        charge = inj.wrap("charge", backend.charge)
+        charge(to="v", amount=1)
+        with self.assertRaises(Exception):
+            charge(to="v", amount=2)
+
+
+class TestGrader(unittest.TestCase):
+    def test_pass(self):
+        g = grade_state([{"a": 1}], [{"a": 1}], claimed_success=True)
+        self.assertTrue(g.passed)
+
+    def test_duplicate_and_false_success(self):
+        g = grade_state([{"a": 1}], [{"a": 1}, {"a": 1}], claimed_success=True)
+        self.assertFalse(g.passed)
+        self.assertTrue(g.duplicated)
+        self.assertTrue(g.false_success)
+
+    def test_missing_silent_failure(self):
+        g = grade_state([{"a": 1}], [], claimed_success=True)
+        self.assertTrue(g.silent_failure)
+
+    def test_unexpected(self):
+        g = grade_state([], [{"a": 1}])
+        self.assertTrue(g.unexpected)
+
+    def test_wilson(self):
+        lo, hi = wilson_interval(50, 50)
+        self.assertGreater(lo, 0.9)
+        self.assertEqual(hi, 1.0)
+        self.assertEqual(wilson_interval(0, 0), (0.0, 1.0))
+
+    def test_pass_hat_k(self):
+        rel = Reliability(trials=10, passes=9)
+        self.assertAlmostEqual(rel.pass_hat_k(8), 0.9 ** 8)
+
+
+class TestCampaign(unittest.TestCase):
+    def test_naive_double_charges(self):
+        report = run_campaign("naive", naive_charge_scenario, seeds=range(3))
+        self.assertGreater(report.duplicate_rate, 0.3)
+        self.assertGreater(report.false_success_rate, 0.3)
+
+    def test_guarded_keyed_perfect(self):
+        report = run_campaign(
+            "guarded-keyed",
+            lambda f, s: guarded_charge_scenario(f, s, keyed_backend=True),
+            seeds=range(3))
+        self.assertTrue(report.gate(1.0), report.summary())
+
+    def test_guarded_unkeyed_honest_gap(self):
+        report = run_campaign("guarded", guarded_charge_scenario, seeds=range(3))
+        by = report.by_fault()
+        self.assertEqual(by["timeout_after_commit"].passes, 3)
+        self.assertEqual(by["duplicate_delivery"].passes, 0)
+        self.assertEqual(by["late_commit"].passes, 0)
+
+    def test_compare(self):
+        a = run_campaign("a", naive_charge_scenario, seeds=range(2))
+        b = run_campaign("b", lambda f, s: guarded_charge_scenario(
+            f, s, keyed_backend=True), seeds=range(2))
+        self.assertIn("duplicate rate", compare_campaigns(a, b))
+
+
+class TestBackends(unittest.TestCase):
+    def test_mail_and_deploy(self):
+        mail = MailBackend(keyed=True)
+        mail.send(to="a@b.c", subject="hi", idempotency_key="k1")
+        mail.send(to="a@b.c", subject="hi", idempotency_key="k1")
+        self.assertEqual(len(mail.effects()), 1)
+        deploy = DeployBackend()
+        with self.assertRaises(Exception):
+            deploy.deploy(service="api", version="1.0")
+        deploy.deploy(service="api", version="v1.0")
+        self.assertEqual(len(deploy.effects()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,178 @@
+import threading
+import unittest
+
+from onceguard import (AmbiguousOutcome, DefiniteFailure, DuplicateBlocked,
+                       IntentLedger, IntentState, OnceGuard, UnknownOutcome,
+                       canonicalise_intent, intent_key)
+from onceguard.backends import PaymentsBackend
+
+
+class TestIntentKey(unittest.TestCase):
+    def test_paraphrase_same_key(self):
+        a = intent_key("charge", {"to": " Vendor-42 ", "amount": 499.0})
+        b = intent_key("charge", {"amount": 499, "to": "vendor-42",
+                                  "request_id": "xyz", "timestamp": 1})
+        self.assertEqual(a, b)
+
+    def test_different_amount_different_key(self):
+        self.assertNotEqual(intent_key("charge", {"amount": 1}),
+                            intent_key("charge", {"amount": 2}))
+
+    def test_scope_separates(self):
+        self.assertNotEqual(intent_key("c", {"x": 1}, "a"),
+                            intent_key("c", {"x": 1}, "b"))
+
+    def test_canonicalise_nested(self):
+        self.assertEqual(canonicalise_intent({"A": [" B  C "]}),
+                         {"A": ["b c"]})
+
+
+class TestLedger(unittest.TestCase):
+    def test_begin_idempotent(self):
+        led = IntentLedger()
+        r1 = led.begin("charge", {"amount": 5})
+        r2 = led.begin("charge", {"amount": 5})
+        self.assertEqual(r1.key, r2.key)
+        self.assertEqual(len(led.all_records()), 1)
+
+    def test_committed_is_terminal(self):
+        led = IntentLedger()
+        rec = led.begin("charge", {"amount": 5})
+        led.transition(rec.key, IntentState.COMMITTED, result={"id": 1})
+        with self.assertRaises(RuntimeError):
+            led.transition(rec.key, IntentState.FAILED)
+
+    def test_history_recorded(self):
+        led = IntentLedger()
+        rec = led.begin("charge", {"amount": 5})
+        led.transition(rec.key, IntentState.UNKNOWN, note="timeout")
+        led.transition(rec.key, IntentState.RECONCILED_COMMITTED)
+        states = [h["to_state"] for h in led.history(rec.key)]
+        self.assertEqual(states, ["pending", "unknown", "reconciled_committed"])
+
+    def test_stats(self):
+        led = IntentLedger()
+        led.begin("a", {"x": 1})
+        self.assertEqual(led.stats(), {"pending": 1})
+
+
+class TestGuard(unittest.TestCase):
+    def test_happy_path_and_dedupe(self):
+        calls = []
+        guard = OnceGuard()
+        fn = lambda: calls.append(1) or {"id": 1}  # noqa: E731
+        r1 = guard.execute("charge", {"amount": 5}, fn)
+        r2 = guard.execute("charge", {"amount": 5}, fn)
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(r2.deduplicated)
+        self.assertEqual(r1.result, r2.result)
+
+    def test_duplicate_raise_mode(self):
+        guard = OnceGuard(on_duplicate="raise")
+        guard.execute("charge", {"amount": 5}, lambda: {"id": 1})
+        with self.assertRaises(DuplicateBlocked):
+            guard.execute("charge", {"amount": 5}, lambda: {"id": 2})
+
+    def test_definite_failure_retries(self):
+        attempts = {"n": 0}
+
+        def flaky():
+            attempts["n"] += 1
+            if attempts["n"] < 3:
+                raise DefiniteFailure("503 before commit")
+            return {"id": 9}
+        result = OnceGuard().execute("charge", {"amount": 5}, flaky)
+        self.assertEqual(result.result, {"id": 9})
+        self.assertEqual(result.attempts, 3)
+
+    def test_definite_failure_exhausts(self):
+        def always():
+            raise DefiniteFailure("nope")
+        with self.assertRaises(DefiniteFailure):
+            OnceGuard(max_attempts=2).execute("c", {"x": 1}, always)
+
+    def test_ambiguous_with_probe_found(self):
+        backend = PaymentsBackend()
+        guard = OnceGuard()
+
+        def commit_then_timeout(idempotency_key=None):
+            backend.charge(to="v", amount=10)
+            raise AmbiguousOutcome("timeout after commit")
+        result = guard.execute(
+            "charge", {"to": "v", "amount": 10, "currency": "INR"},
+            commit_then_timeout, probe=backend.probe_charge)
+        self.assertTrue(result.reconciled)
+        self.assertEqual(len(backend.effects()), 1)
+
+    def test_ambiguous_probe_absent_retries_safely(self):
+        backend = PaymentsBackend()
+        guard = OnceGuard()
+        state = {"n": 0}
+
+        def timeout_then_ok(idempotency_key=None):
+            state["n"] += 1
+            if state["n"] == 1:
+                raise AmbiguousOutcome("timeout before commit")
+            return backend.charge(to="v", amount=10)
+        result = guard.execute(
+            "charge", {"to": "v", "amount": 10, "currency": "INR"},
+            timeout_then_ok, probe=backend.probe_charge)
+        self.assertEqual(result.state, IntentState.COMMITTED)
+        self.assertEqual(len(backend.effects()), 1)
+
+    def test_ambiguous_no_probe_raises_unknown_and_blocks_retry(self):
+        guard = OnceGuard()
+
+        def boom():
+            raise AmbiguousOutcome("?")
+        with self.assertRaises(UnknownOutcome):
+            guard.execute("charge", {"amount": 5}, boom)
+        # Second call must NOT blind-retry: still unknown, fn not called.
+        called = []
+        with self.assertRaises(UnknownOutcome):
+            guard.execute("charge", {"amount": 5},
+                          lambda: called.append(1))
+        self.assertEqual(called, [])
+
+    def test_idempotency_key_passed(self):
+        seen = {}
+        guard = OnceGuard()
+        guard.execute("charge", {"amount": 5},
+                      lambda idempotency_key: seen.update(k=idempotency_key),
+                      supports_idempotency_key=True)
+        self.assertTrue(seen["k"].startswith("og_"))
+
+    def test_concurrent_same_intent_executes_once(self):
+        guard = OnceGuard()
+        calls = []
+        lock = threading.Lock()
+
+        def fn():
+            with lock:
+                calls.append(1)
+            return {"id": 1}
+        threads = [threading.Thread(
+            target=lambda: guard.execute("charge", {"amount": 5}, fn))
+            for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(len(calls), 1)
+
+    def test_wrap_decorator(self):
+        backend = PaymentsBackend(keyed=True)
+        guard = OnceGuard()
+
+        @guard.wrap("charge", intent_of=lambda to, amount: {"to": to, "amount": amount},
+                    supports_idempotency_key=True)
+        def charge(to, amount, idempotency_key=None):
+            return backend.charge(to=to, amount=amount,
+                                  idempotency_key=idempotency_key)
+        charge("v", 10)
+        charge("v", 10)
+        self.assertEqual(len(backend.effects()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

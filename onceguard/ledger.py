@@ -1,0 +1,179 @@
+"""Intent ledger: the durable memory that makes retries safe.
+
+State machine per intent key:
+    PENDING -> COMMITTED            (tool returned success)
+    PENDING -> FAILED               (definite failure, safe to retry)
+    PENDING -> UNKNOWN              (timeout/crash: may have committed)
+    UNKNOWN -> RECONCILED_COMMITTED (probe found the effect)
+    UNKNOWN -> RECONCILED_ABSENT    (probe proved no effect; retry allowed)
+A COMMITTED / RECONCILED_COMMITTED intent can never execute again.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any
+
+from .models import canonical_json, sha256_hex
+
+VOLATILE_FIELDS = {"timestamp", "ts", "request_id", "trace_id", "nonce",
+                   "idempotency_key", "client_request_id", "attempt"}
+
+
+class IntentState(str, Enum):
+    PENDING = "pending"
+    COMMITTED = "committed"
+    FAILED = "failed"
+    UNKNOWN = "unknown"
+    RECONCILED_COMMITTED = "reconciled_committed"
+    RECONCILED_ABSENT = "reconciled_absent"
+
+    @property
+    def is_committed(self) -> bool:
+        return self in (IntentState.COMMITTED, IntentState.RECONCILED_COMMITTED)
+
+    @property
+    def may_retry(self) -> bool:
+        return self in (IntentState.FAILED, IntentState.RECONCILED_ABSENT)
+
+
+def canonicalise_intent(value: Any) -> Any:
+    """Normalise an intent so paraphrased retries map to the same key.
+
+    Drops volatile fields, trims/collapses whitespace, lower-cases strings,
+    normalises numbers (100.0 == 100), sorts dict keys and list-of-dict items
+    only when the list is a set-like 'items' collection is NOT assumed:
+    order is preserved for lists (order can matter for batches).
+    """
+    if isinstance(value, dict):
+        return {str(k): canonicalise_intent(v) for k, v in sorted(value.items())
+                if str(k).lower() not in VOLATILE_FIELDS}
+    if isinstance(value, (list, tuple)):
+        return [canonicalise_intent(v) for v in value]
+    if isinstance(value, str):
+        return " ".join(value.strip().lower().split())
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def intent_key(tool: str, intent: Any, scope: str = "default") -> str:
+    material = canonical_json({"tool": tool, "scope": scope,
+                               "intent": canonicalise_intent(intent)})
+    return "og_" + sha256_hex(material)[:32]
+
+
+@dataclass
+class IntentRecord:
+    key: str
+    tool: str
+    scope: str
+    intent: Any
+    state: IntentState
+    attempts: int = 0
+    result: Any = None
+    error: str = ""
+    created_at: float = 0.0
+    updated_at: float = 0.0
+
+
+class IntentLedger:
+    """SQLite-backed (or :memory:) ledger. Thread-safe."""
+
+    def __init__(self, path: str = ":memory:") -> None:
+        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._lock = threading.RLock()
+        with self._lock:
+            self._conn.execute("""
+                CREATE TABLE IF NOT EXISTS intents (
+                    key TEXT PRIMARY KEY, tool TEXT NOT NULL, scope TEXT NOT NULL,
+                    intent_json TEXT NOT NULL, state TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0, result_json TEXT,
+                    error TEXT DEFAULT '', created_at REAL, updated_at REAL)""")
+            self._conn.execute("""
+                CREATE TABLE IF NOT EXISTS transitions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL,
+                    from_state TEXT, to_state TEXT NOT NULL, at REAL, note TEXT)""")
+            self._conn.commit()
+
+    def _row(self, key: str) -> IntentRecord | None:
+        row = self._conn.execute("SELECT * FROM intents WHERE key=?", (key,)).fetchone()
+        if row is None:
+            return None
+        return IntentRecord(
+            key=row["key"], tool=row["tool"], scope=row["scope"],
+            intent=json.loads(row["intent_json"]), state=IntentState(row["state"]),
+            attempts=row["attempts"],
+            result=json.loads(row["result_json"]) if row["result_json"] else None,
+            error=row["error"] or "", created_at=row["created_at"],
+            updated_at=row["updated_at"])
+
+    def get(self, key: str) -> IntentRecord | None:
+        with self._lock:
+            return self._row(key)
+
+    def begin(self, tool: str, intent: Any, scope: str = "default") -> IntentRecord:
+        """Create PENDING record or return the existing one (atomic)."""
+        key = intent_key(tool, intent, scope)
+        now = time.time()
+        with self._lock:
+            existing = self._row(key)
+            if existing is not None:
+                return existing
+            self._conn.execute(
+                "INSERT INTO intents VALUES (?,?,?,?,?,0,NULL,'',?,?)",
+                (key, tool, scope, canonical_json(canonicalise_intent(intent)),
+                 IntentState.PENDING.value, now, now))
+            self._log(key, None, IntentState.PENDING, "begin")
+            self._conn.commit()
+            return self._row(key)  # type: ignore[return-value]
+
+    def _log(self, key: str, frm: IntentState | None, to: IntentState, note: str) -> None:
+        self._conn.execute(
+            "INSERT INTO transitions (key, from_state, to_state, at, note) VALUES (?,?,?,?,?)",
+            (key, frm.value if frm else None, to.value, time.time(), note))
+
+    def transition(self, key: str, to: IntentState, result: Any = None,
+                   error: str = "", note: str = "",
+                   count_attempt: bool = False) -> IntentRecord:
+        with self._lock:
+            rec = self._row(key)
+            if rec is None:
+                raise KeyError(key)
+            if rec.state.is_committed and to is not rec.state:
+                raise RuntimeError(
+                    f"intent {key} already {rec.state.value}; refusing {to.value}")
+            self._conn.execute(
+                "UPDATE intents SET state=?, result_json=?, error=?, updated_at=?,"
+                " attempts=attempts+? WHERE key=?",
+                (to.value,
+                 canonical_json(result) if result is not None else
+                 (canonical_json(rec.result) if rec.result is not None else None),
+                 error, time.time(), 1 if count_attempt else 0, key))
+            self._log(key, rec.state, to, note)
+            self._conn.commit()
+            return self._row(key)  # type: ignore[return-value]
+
+    def history(self, key: str) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT from_state, to_state, at, note FROM transitions"
+                " WHERE key=? ORDER BY id", (key,)).fetchall()
+            return [dict(r) for r in rows]
+
+    def all_records(self) -> list[IntentRecord]:
+        with self._lock:
+            keys = [r["key"] for r in
+                    self._conn.execute("SELECT key FROM intents ORDER BY created_at")]
+            return [self._row(k) for k in keys]  # type: ignore[misc]
+
+    def stats(self) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for rec in self.all_records():
+            out[rec.state.value] = out.get(rec.state.value, 0) + 1
+        return out
