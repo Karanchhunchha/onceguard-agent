@@ -3,6 +3,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-green)
 ![License](https://img.shields.io/badge/license-MIT-green)
+[![CI](https://github.com/Karanchhunchha/onceguard-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Karanchhunchha/onceguard-agent/actions/workflows/ci.yml)
 
 Your agent charges a customer. The tool call **times out after committing**.
 Your framework does what every framework does by default: it retries.
