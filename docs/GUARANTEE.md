@@ -6,7 +6,7 @@
    restarts (durable SQLite ledger), for every ambiguous-ack fault in the
    fault pack (timeout/error/crash after commit).
 2. **With both**: also duplicate delivery and late commit collapse to one
-   effect (benchmark: 200/200 state-graded runs).
+   effect (benchmark: 220/220 state-graded runs).
 3. **With neither**: duplicates after a *known* commit are blocked, and
    ambiguous outcomes raise `UnknownOutcome` and block blind retry until a
    human/probe reconciles. Detection + refusal, not magic.
@@ -27,6 +27,8 @@
 
 ## Threats modelled
 Lost acks, duplicate transport delivery, late commits, partial batches,
-malformed acks, stale read-back probes, agent crash after ack, injected
+malformed acks, stale read-back probes, agent crash after ack, quota 429
+(definite non-commit; the Retry-After wait/backoff itself is the caller's
+retry policy — the guard bounds attempts, it does not sleep), injected
 instructions in tool results, paraphrased retries, restart between commit
 and recording.

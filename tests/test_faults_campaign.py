@@ -1,6 +1,7 @@
 import unittest
 
-from onceguard import Fault, FaultInjector, FaultKind, grade_state, run_campaign
+from onceguard import (DefiniteFailure, Fault, FaultInjector, FaultKind,
+                       grade_state, run_campaign)
 from onceguard.backends import DeployBackend, MailBackend, PaymentsBackend
 from onceguard.campaign import compare_campaigns
 from onceguard.grader import Reliability, wilson_interval
@@ -45,6 +46,26 @@ class TestFaults(unittest.TestCase):
         self.assertEqual(backend.effects(), [])
         self.assertEqual(inj.flush_late_commits(), 1)
         self.assertEqual(len(backend.effects()), 1)
+
+    def test_quota_429_no_effect_definite_failure(self):
+        # 429 is a definite non-commit: nothing lands, retry is safe,
+        # and the Retry-After hint must survive in the error.
+        backend = PaymentsBackend()
+        inj = FaultInjector([Fault(FaultKind.QUOTA_429, tool="charge",
+                                   payload={"retry_after": 7})])
+        with self.assertRaises(DefiniteFailure) as ctx:
+            inj.wrap("charge", backend.charge)(to="v", amount=10)
+        self.assertEqual(backend.effects(), [])
+        self.assertIn("429", str(ctx.exception))
+        self.assertIn("Retry-After: 7", str(ctx.exception))
+        self.assertEqual(inj.fired, ["quota_429@charge#1"])
+
+    def test_quota_429_guarded_retries_exactly_once(self):
+        expected, actual, claimed, fired = guarded_charge_scenario(
+            [Fault(FaultKind.QUOTA_429)], seed=0)
+        self.assertTrue(claimed)
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(fired), 1)
 
     def test_partial_batch(self):
         seen = []

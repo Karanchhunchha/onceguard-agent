@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — 2026-12-18
+- `quota_429` fault (12th fault): 429 before commit raises DefiniteFailure
+  with the Retry-After hint preserved; guarded retry commits exactly once.
+  Campaign/demo/benchmark now 10 faults + clean (55 / 220 runs per policy).
+  Honest limit: honouring the Retry-After wait is the caller's retry policy;
+  the guard bounds attempts, it does not sleep.
+
 ## 0.1.0 — 2026-12-17
 - Intent ledger (SQLite) + canonical intent keys + state machine
 - OnceGuard runtime guard: dedupe, reconcile-before-retry, UnknownOutcome

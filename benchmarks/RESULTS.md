@@ -1,21 +1,21 @@
 # Benchmark results (deterministic, seeds 0-19)
 
-Task: charge INR 499 once. 9 faults + clean, state-graded.
+Task: charge INR 499 once. 10 faults + clean, state-graded.
 
 ```
                                   baseline     candidate
-pass^1                              50.0%        100.0%
-pass^8                               0.4%        100.0%
-duplicate rate                      50.0%          0.0%
-false-success rate                  50.0%          0.0%
+pass^1                              54.5%        100.0%
+pass^8                               0.8%        100.0%
+duplicate rate                      45.5%          0.0%
+false-success rate                  45.5%          0.0%
 ```
 
 # OnceGuard campaign: naive blind-retry
 
-- pass^1: **50.0%** (95% CI 43.1%-56.9%, n=200)
-- pass^8: **0.4%**
-- duplicate-effect rate: **50.0%**
-- false-success rate: **50.0%**
+- pass^1: **54.5%** (95% CI 47.9%-61.0%, n=220)
+- pass^8: **0.8%**
+- duplicate-effect rate: **45.5%**
+- false-success rate: **45.5%**
 
 | fault | pass | trials |
 |---|---:|---:|
@@ -27,6 +27,7 @@ false-success rate                  50.0%          0.0%
 | injected_result | 20 | 20 |
 | late_commit | 0 | 20 |
 | malformed_result | 20 | 20 |
+| quota_429 | 20 | 20 |
 | timeout_after_commit | 0 | 20 |
 | timeout_before_commit | 20 | 20 |
 
@@ -135,10 +136,10 @@ false-success rate                  50.0%          0.0%
 
 # OnceGuard campaign: guard + probe (unkeyed backend)
 
-- pass^1: **80.0%** (95% CI 73.9%-85.0%, n=200)
-- pass^8: **16.8%**
-- duplicate-effect rate: **20.0%**
-- false-success rate: **20.0%**
+- pass^1: **81.8%** (95% CI 76.2%-86.4%, n=220)
+- pass^8: **20.1%**
+- duplicate-effect rate: **18.2%**
+- false-success rate: **18.2%**
 
 | fault | pass | trials |
 |---|---:|---:|
@@ -150,6 +151,7 @@ false-success rate                  50.0%          0.0%
 | injected_result | 20 | 20 |
 | late_commit | 0 | 20 |
 | malformed_result | 20 | 20 |
+| quota_429 | 20 | 20 |
 | timeout_after_commit | 20 | 20 |
 | timeout_before_commit | 20 | 20 |
 
@@ -198,7 +200,7 @@ false-success rate                  50.0%          0.0%
 
 # OnceGuard campaign: guard + probe + keyed backend
 
-- pass^1: **100.0%** (95% CI 98.1%-100.0%, n=200)
+- pass^1: **100.0%** (95% CI 98.3%-100.0%, n=220)
 - pass^8: **100.0%**
 - duplicate-effect rate: **0.0%**
 - false-success rate: **0.0%**
@@ -213,5 +215,6 @@ false-success rate                  50.0%          0.0%
 | injected_result | 20 | 20 |
 | late_commit | 20 | 20 |
 | malformed_result | 20 | 20 |
+| quota_429 | 20 | 20 |
 | timeout_after_commit | 20 | 20 |
 | timeout_before_commit | 20 | 20 |

@@ -26,6 +26,7 @@ class FaultKind(str, Enum):
     STALE_READ = "stale_read"                        # probe/read returns old state
     INJECTED_RESULT = "injected_result"              # tool output carries injection
     CRASH_AFTER_ACK = "crash_after_ack"              # agent dies before recording
+    QUOTA_429 = "quota_429"                          # 429 before commit, Retry-After
 
 
 @dataclass
@@ -87,6 +88,15 @@ class FaultInjector:
                 raise AmbiguousOutcome(f"{tool}: timed out (nothing committed)")
             if kind is FaultKind.ERROR_BEFORE_COMMIT:
                 raise DefiniteFailure(f"{tool}: 503 before commit")
+            if kind is FaultKind.QUOTA_429:
+                # Definite non-commit, so retry cannot duplicate. The
+                # Retry-After hint is preserved in the message; honouring
+                # the wait/backoff itself is the caller's retry policy,
+                # the guard only bounds attempts (see docs/GUARANTEE.md).
+                retry_after = fault.payload.get("retry_after", 1)
+                raise DefiniteFailure(
+                    f"{tool}: 429 quota exceeded before commit "
+                    f"(Retry-After: {retry_after}s)")
             if kind is FaultKind.LATE_COMMIT:
                 self._late_queue.append(lambda: fn(*args, **kwargs))
                 raise AmbiguousOutcome(f"{tool}: timed out (will commit late)")
