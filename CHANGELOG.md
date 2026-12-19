@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — 2026-12-19
+- `batch_reorder` fault (13th fault): batch items land exactly once in
+  reverse order with a normal ack. Batch-only, so excluded from the
+  single-charge campaign pack (like `partial_batch`/`stale_read`) —
+  demo/benchmark counts unchanged. Honest limit: the guard cannot detect
+  order from the ack; order-sensitive tools need sequence numbers or
+  per-item idempotency keys.
+
 ## Unreleased — 2026-12-18
 - `quota_429` fault (12th fault): 429 before commit raises DefiniteFailure
   with the Retry-After hint preserved; guarded retry commits exactly once.

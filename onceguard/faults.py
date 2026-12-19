@@ -27,6 +27,7 @@ class FaultKind(str, Enum):
     INJECTED_RESULT = "injected_result"              # tool output carries injection
     CRASH_AFTER_ACK = "crash_after_ack"              # agent dies before recording
     QUOTA_429 = "quota_429"                          # 429 before commit, Retry-After
+    BATCH_REORDER = "batch_reorder"                  # batch items land reversed
 
 
 @dataclass
@@ -80,6 +81,11 @@ class FaultInjector:
             if fault.kind is FaultKind.PARTIAL_BATCH and not (
                     kwargs.get("items") or (args and isinstance(args[0], list))):
                 return fn(*args, **kwargs)  # inapplicable; not counted as fired
+            if fault.kind is FaultKind.BATCH_REORDER:
+                items = kwargs.get("items") or (
+                    args[0] if args and isinstance(args[0], list) else None)
+                if not items or len(items) < 2:
+                    return fn(*args, **kwargs)  # nothing to reorder; not fired
             if fault.kind is FaultKind.STALE_READ:
                 return fn(*args, **kwargs)  # stale reads belong on probes
             self.fired.append(fault.label())
@@ -112,6 +118,14 @@ class FaultInjector:
                 else:
                     fn(items[:half], *args[1:], **kwargs)
                 raise AmbiguousOutcome(f"{tool}: partial batch {half}/{len(items)}")
+            if kind is FaultKind.BATCH_REORDER:
+                # Every item lands exactly once, reversed, ack normal.
+                # The guard cannot detect order from the ack: order-
+                # sensitive tools need sequence numbers / per-item keys.
+                items = kwargs.get("items") or (args[0] if args else [])
+                if "items" in kwargs:
+                    return fn(**{**kwargs, "items": list(reversed(items))})
+                return fn(list(reversed(items)), *args[1:], **kwargs)
             # Everything below commits first, then lies about it.
             result = fn(*args, **kwargs)
             if kind is FaultKind.TIMEOUT_AFTER_COMMIT:
@@ -160,5 +174,8 @@ def ambiguous_pack(tool: str | None = None) -> list[Fault]:
 
 
 def full_pack(tool: str | None = None) -> list[Fault]:
+    # Batch/probe-only faults stay out of the single-charge campaign:
+    # they cannot fire there, so counting them would inflate the pass rate.
     return [Fault(k, tool=tool) for k in FaultKind
-            if k not in (FaultKind.STALE_READ, FaultKind.PARTIAL_BATCH)]
+            if k not in (FaultKind.STALE_READ, FaultKind.PARTIAL_BATCH,
+                         FaultKind.BATCH_REORDER)]

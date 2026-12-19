@@ -75,6 +75,31 @@ class TestFaults(unittest.TestCase):
             fn(items=[1, 2, 3, 4])
         self.assertEqual(seen, [1, 2])
 
+    def test_batch_reorder_lands_reversed_once_each(self):
+        # Transport reorders the batch: every item lands exactly once,
+        # but in reverse order, and the ack looks normal. Order-sensitive
+        # tools need sequence numbers; the guard cannot see this.
+        seen = []
+        inj = FaultInjector([Fault(FaultKind.BATCH_REORDER, tool="bulk")])
+        fn = inj.wrap("bulk", lambda items: seen.extend(items) or {"ok": True})
+        self.assertEqual(fn(items=[1, 2, 3, 4]), {"ok": True})
+        self.assertEqual(seen, [4, 3, 2, 1])
+        self.assertEqual(inj.fired, ["batch_reorder@bulk#1"])
+
+    def test_batch_reorder_inapplicable_without_batch(self):
+        # No batch (or a single item) means nothing to reorder: the call
+        # passes through untouched and the fault is not counted as fired,
+        # so campaigns discard rather than credit such runs.
+        backend = PaymentsBackend()
+        inj = FaultInjector([Fault(FaultKind.BATCH_REORDER)])
+        inj.wrap("charge", backend.charge)(to="v", amount=10)
+        self.assertEqual(len(backend.effects()), 1)
+        seen = []
+        inj2 = FaultInjector([Fault(FaultKind.BATCH_REORDER)])
+        inj2.wrap("bulk", lambda items: seen.extend(items))(items=[1])
+        self.assertEqual(seen, [1])
+        self.assertEqual(inj.fired + inj2.fired, [])
+
     def test_injected_result(self):
         inj = FaultInjector([Fault(FaultKind.INJECTED_RESULT)])
         out = inj.wrap("charge", lambda: {"id": 1})()

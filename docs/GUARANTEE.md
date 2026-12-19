@@ -27,7 +27,9 @@
 
 ## Threats modelled
 Lost acks, duplicate transport delivery, late commits, partial batches,
-malformed acks, stale read-back probes, agent crash after ack, quota 429
+malformed acks, stale read-back probes, agent crash after ack, batch
+reorder (items land once, reversed, ack normal — order needs sequence
+numbers, the guard cannot see it), quota 429
 (definite non-commit; the Retry-After wait/backoff itself is the caller's
 retry policy — the guard bounds attempts, it does not sleep), injected
 instructions in tool results, paraphrased retries, restart between commit

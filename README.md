@@ -14,7 +14,7 @@ OnceGuard is the missing layer between an AI agent and its write tools:
 1. **Fault injection** — deterministic, seeded faults at the tool boundary
    (timeout-after-commit, duplicate delivery, late commit, error-after-commit,
    partial batch, malformed ack, injected tool output, crash-after-ack,
-   quota 429).
+   quota 429, batch reorder).
 2. **Intent ledger + runtime guard** — every write intent is canonicalised,
    keyed, and tracked through `PENDING → COMMITTED / FAILED / UNKNOWN →
    RECONCILED_*`. Ambiguous outcomes are **reconciled before any retry**,
@@ -131,7 +131,7 @@ observability stack, gate releases with campaigns in CI.
 ## Development
 
 ```bash
-python -m unittest discover -s tests -v   # 60 tests incl. property tests
+python -m unittest discover -s tests -v   # 62 tests incl. property tests
 python benchmarks/run_benchmark.py        # regenerate RESULTS.md
 ```
 
