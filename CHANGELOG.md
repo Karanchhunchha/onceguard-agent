@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — 2026-12-20
+- `clock_skew` fault (14th fault): signed/timestamped request rejected
+  before commit for clock skew, skew hint preserved; guarded retry
+  commits exactly once. Campaign/demo/benchmark now 11 faults + clean
+  (60 / 240 runs per policy). Honest limit: the guard cannot fix the
+  clock — caller must resync/re-sign; retrying skewed fails again.
+
 ## Unreleased — 2026-12-19
 - `batch_reorder` fault (13th fault): batch items land exactly once in
   reverse order with a normal ack. Batch-only, so excluded from the

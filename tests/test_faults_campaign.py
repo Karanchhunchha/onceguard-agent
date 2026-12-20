@@ -67,6 +67,26 @@ class TestFaults(unittest.TestCase):
         self.assertEqual(actual, expected)
         self.assertEqual(len(fired), 1)
 
+    def test_clock_skew_no_effect_definite_failure(self):
+        # Signed request rejected for clock skew: definite non-commit,
+        # skew hint preserved so caller can resync/re-sign before retry.
+        backend = PaymentsBackend()
+        inj = FaultInjector([Fault(FaultKind.CLOCK_SKEW, tool="charge",
+                                   payload={"skew_seconds": 420})])
+        with self.assertRaises(DefiniteFailure) as ctx:
+            inj.wrap("charge", backend.charge)(to="v", amount=10)
+        self.assertEqual(backend.effects(), [])
+        self.assertIn("clock skew", str(ctx.exception))
+        self.assertIn("420", str(ctx.exception))
+        self.assertEqual(inj.fired, ["clock_skew@charge#1"])
+
+    def test_clock_skew_guarded_retries_exactly_once(self):
+        expected, actual, claimed, fired = guarded_charge_scenario(
+            [Fault(FaultKind.CLOCK_SKEW)], seed=0)
+        self.assertTrue(claimed)
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(fired), 1)
+
     def test_partial_batch(self):
         seen = []
         inj = FaultInjector([Fault(FaultKind.PARTIAL_BATCH)])

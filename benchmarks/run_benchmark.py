@@ -21,7 +21,7 @@ keyed = run_campaign("guard + probe + keyed backend",
                      seeds=SEEDS)
 
 out = ["# Benchmark results (deterministic, seeds 0-19)", "",
-       "Task: charge INR 499 once. 10 faults + clean, state-graded.", "",
+       "Task: charge INR 499 once. 11 faults + clean, state-graded.", "",
        "```", compare_campaigns(naive, keyed), "```", "",
        campaign_markdown(naive), campaign_markdown(probe),
        campaign_markdown(keyed)]

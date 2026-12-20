@@ -14,7 +14,7 @@ OnceGuard is the missing layer between an AI agent and its write tools:
 1. **Fault injection** — deterministic, seeded faults at the tool boundary
    (timeout-after-commit, duplicate delivery, late commit, error-after-commit,
    partial batch, malformed ack, injected tool output, crash-after-ack,
-   quota 429, batch reorder).
+   quota 429, batch reorder, clock skew).
 2. **Intent ledger + runtime guard** — every write intent is canonicalised,
    keyed, and tracked through `PENDING → COMMITTED / FAILED / UNKNOWN →
    RECONCILED_*`. Ambiguous outcomes are **reconciled before any retry**,
@@ -38,17 +38,17 @@ cd onceguard-agent
 python -m onceguard demo
 ```
 
-Same task (charge ₹499 once), same 10 faults + clean, 55 state-graded runs each:
+Same task (charge ₹499 once), same 11 faults + clean, 60 state-graded runs each:
 
 | Agent | pass^1 | pass^8 | duplicate rate | false-success |
 |---|---:|---:|---:|---:|
-| Naive blind-retry (framework default) | 54.5% | 0.8% | **45.5%** | **45.5%** |
-| OnceGuard + read-back probe | 81.8% | 20.1% | 18.2% | 18.2% |
+| Naive blind-retry (framework default) | 58.3% | 1.3% | **41.7%** | **41.7%** |
+| OnceGuard + read-back probe | 83.3% | 23.3% | 16.7% | 16.7% |
 | OnceGuard + probe + keyed backend | **100.0%** | **100.0%** | **0.0%** | **0.0%** |
 
-Full reproducible benchmark (220 runs/policy): [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md)
+Full reproducible benchmark (240 runs/policy): [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md)
 
-## Why 81.8%, not 100%, without backend keys — the honest boundary
+## Why 83.3%, not 100%, without backend keys — the honest boundary
 
 True exactly-once is impossible if the tool contract gives you nothing.
 Two faults cannot be fixed from the client side alone:
@@ -131,7 +131,7 @@ observability stack, gate releases with campaigns in CI.
 ## Development
 
 ```bash
-python -m unittest discover -s tests -v   # 62 tests incl. property tests
+python -m unittest discover -s tests -v   # 64 tests incl. property tests
 python benchmarks/run_benchmark.py        # regenerate RESULTS.md
 ```
 

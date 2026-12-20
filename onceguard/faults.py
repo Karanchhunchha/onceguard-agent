@@ -28,6 +28,7 @@ class FaultKind(str, Enum):
     CRASH_AFTER_ACK = "crash_after_ack"              # agent dies before recording
     QUOTA_429 = "quota_429"                          # 429 before commit, Retry-After
     BATCH_REORDER = "batch_reorder"                  # batch items land reversed
+    CLOCK_SKEW = "clock_skew"                        # signed req rejected, clock off
 
 
 @dataclass
@@ -103,6 +104,15 @@ class FaultInjector:
                 raise DefiniteFailure(
                     f"{tool}: 429 quota exceeded before commit "
                     f"(Retry-After: {retry_after}s)")
+            if kind is FaultKind.CLOCK_SKEW:
+                # Definite non-commit: server rejects the signed/timestamped
+                # request before executing it, so retry cannot duplicate.
+                # The guard cannot fix the clock: caller must resync/re-sign,
+                # retrying with the same skewed clock fails again for real.
+                skew = fault.payload.get("skew_seconds", 300)
+                raise DefiniteFailure(
+                    f"{tool}: 403 clock skew {skew}s before commit "
+                    f"(resync clock and re-sign before retry)")
             if kind is FaultKind.LATE_COMMIT:
                 self._late_queue.append(lambda: fn(*args, **kwargs))
                 raise AmbiguousOutcome(f"{tool}: timed out (will commit late)")
