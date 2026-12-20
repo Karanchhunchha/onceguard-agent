@@ -1,0 +1,12 @@
+name: Bug report
+description: Report a reproducible bug
+labels: [bug]
+body:
+  - type: textarea
+    id: repro
+    attributes: {label: Minimal reproduction, description: "Smallest fault set / code that reproduces it (try: python -m onceguard shrink)"}
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes: {label: Expected vs actual}
+    validations: {required: true}

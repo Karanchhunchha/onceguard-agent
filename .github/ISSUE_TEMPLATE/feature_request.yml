@@ -1,0 +1,8 @@
+name: Feature request
+description: New fault, integration or report format
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: {label: Problem first, description: "What breaks in a real agent/tool today?"}
+    validations: {required: true}

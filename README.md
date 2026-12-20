@@ -1,5 +1,16 @@
 # OnceGuard — prove your AI agent never does it twice
 
+<p align="center"><img src="assets/hero.svg" alt="OnceGuard — prove your AI agent never does it twice" width="100%"></p>
+
+<p align="center"><b>Your agent retried. Your customer paid twice.</b><br>OnceGuard fault-injects your agent's write tools, reconciles ambiguous outcomes before any retry, and grades what actually landed in the backend.</p>
+
+
+```bash
+pip install git+https://github.com/Karanchhunchha/onceguard-agent
+onceguard demo   # 30 seconds, no API key
+```
+
+
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-green)
 ![License](https://img.shields.io/badge/license-MIT-green)
