@@ -152,8 +152,8 @@ including across ledger restarts.
 
 ## Author
 
-**Karan Chhunchha** — aspiring AI engineer (agents · RAG · MCP · harness
-engineering · AI security), M.Sc. (CA & IT), HNGU.
+**Karan Chhunchha** — AI systems builder (agents · RAG · MCP · harness
+engineering · AI security). Exactly-once or it didn't happen.
 [GitHub](https://github.com/Karanchhunchha) ·
 [karanchhunchha.in](https://karanchhunchha.in) ·
 [The Dev Harness blog](https://thedevharness.blogspot.com)
