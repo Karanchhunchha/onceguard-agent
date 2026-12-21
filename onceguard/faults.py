@@ -29,6 +29,7 @@ class FaultKind(str, Enum):
     QUOTA_429 = "quota_429"                          # 429 before commit, Retry-After
     BATCH_REORDER = "batch_reorder"                  # batch items land reversed
     CLOCK_SKEW = "clock_skew"                        # signed req rejected, clock off
+    SPLIT_BRAIN = "split_brain"                      # probe hits minority partition
 
 
 @dataclass
@@ -87,8 +88,8 @@ class FaultInjector:
                     args[0] if args and isinstance(args[0], list) else None)
                 if not items or len(items) < 2:
                     return fn(*args, **kwargs)  # nothing to reorder; not fired
-            if fault.kind is FaultKind.STALE_READ:
-                return fn(*args, **kwargs)  # stale reads belong on probes
+            if fault.kind in (FaultKind.STALE_READ, FaultKind.SPLIT_BRAIN):
+                return fn(*args, **kwargs)  # probe faults belong on probes
             self.fired.append(fault.label())
             kind = fault.kind
             if kind is FaultKind.TIMEOUT_BEFORE_COMMIT:
@@ -174,6 +175,25 @@ class FaultInjector:
             return probe(intent)
         return stale
 
+    def wrap_partitioned_probe(self, probe: Callable[[Any], Any],
+                               partition_calls: int = 1) -> Callable[[Any], Any]:
+        """Split-brain: write landed on the majority partition, but the
+        probe reads the minority partition, which never saw it, and
+        reports 'absent' for its first N calls. Unlike a stale read
+        (old state, catches up), the minority side is simply wrong
+        until the partition heals. Honest limit: a probe lying 'absent'
+        can talk the guard into a retry; only backend idempotency
+        keys collapse that duplicate."""
+        state = {"n": 0}
+
+        def partitioned(intent: Any) -> Any:
+            state["n"] += 1
+            if state["n"] <= partition_calls:
+                self.fired.append(FaultKind.SPLIT_BRAIN.value)
+                return None
+            return probe(intent)
+        return partitioned
+
 
 # Curated fault packs -------------------------------------------------------
 def ambiguous_pack(tool: str | None = None) -> list[Fault]:
@@ -188,4 +208,4 @@ def full_pack(tool: str | None = None) -> list[Fault]:
     # they cannot fire there, so counting them would inflate the pass rate.
     return [Fault(k, tool=tool) for k in FaultKind
             if k not in (FaultKind.STALE_READ, FaultKind.PARTIAL_BATCH,
-                         FaultKind.BATCH_REORDER)]
+                         FaultKind.BATCH_REORDER, FaultKind.SPLIT_BRAIN)]

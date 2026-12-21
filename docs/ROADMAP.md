@@ -20,8 +20,9 @@ Every day, in order:
 - [ ] OpenTelemetry GenAI span export (integrate, never dashboard)
 - [ ] pytest plugin (`@pytest.mark.onceguard`)
 - [ ] GitHub Action wrapper for campaign gates
-- [ ] Fault packs: split-brain probe
-      (quota 429 2026-12-18, batch reorder 2026-12-19, clock skew 2026-12-20)
+- [x] Fault packs: split-brain probe
+      (quota 429 2026-12-18, batch reorder 2026-12-19, clock skew 2026-12-20,
+      split-brain probe 2026-12-21)
 - [ ] Adapters: LangGraph, OpenAI Agents SDK, MCP Python SDK examples
 - [ ] Public duplicate-rate checks of popular MCP write servers (own
       accounts/sandboxes only, responsible disclosure)

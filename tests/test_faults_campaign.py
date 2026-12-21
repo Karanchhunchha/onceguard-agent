@@ -132,6 +132,33 @@ class TestFaults(unittest.TestCase):
         self.assertIsNone(probe({}))
         self.assertEqual(probe({}), {"found": True})
 
+    def test_split_brain_probe_reports_absent_then_heals(self):
+        # Write committed on the majority partition; the read-back probe
+        # hits the minority partition, which never saw it, and reports
+        # absent. After the partition heals the probe sees the truth.
+        # Honest limit: a probe that lies 'absent' can talk the guard
+        # into a retry — only backend idempotency keys collapse that.
+        inj = FaultInjector()
+        probe = inj.wrap_partitioned_probe(
+            lambda intent: {"found": True}, partition_calls=2)
+        self.assertIsNone(probe({}))
+        self.assertIsNone(probe({}))
+        self.assertEqual(probe({}), {"found": True})
+        self.assertEqual(inj.fired, ["split_brain", "split_brain"])
+
+    def test_split_brain_is_probe_only_not_campaign(self):
+        # Split-brain strikes the probe, not the write tool: wrapping a
+        # charge passes through untouched and does not count as fired,
+        # so the single-charge campaign pack excludes it (like stale_read).
+        from onceguard.faults import full_pack
+        backend = PaymentsBackend()
+        inj = FaultInjector([Fault(FaultKind.SPLIT_BRAIN)])
+        inj.wrap("charge", backend.charge)(to="v", amount=10)
+        self.assertEqual(len(backend.effects()), 1)
+        self.assertEqual(inj.fired, [])
+        self.assertNotIn(FaultKind.SPLIT_BRAIN,
+                         [f.kind for f in full_pack()])
+
     def test_fault_only_at_call(self):
         backend = PaymentsBackend()
         inj = FaultInjector([Fault(FaultKind.TIMEOUT_AFTER_COMMIT, at_call=2)])

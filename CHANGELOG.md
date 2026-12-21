@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — 2026-12-21
+- `split_brain` fault (15th fault): write commits on the majority
+  partition, read-back probe hits the minority partition and reports
+  'absent' until the partition heals (`wrap_partitioned_probe`).
+  Probe-only, so excluded from the single-charge campaign pack (like
+  `stale_read`) — demo/benchmark counts unchanged. Honest limit: a
+  probe lying 'absent' can talk the guard into a retry; only backend
+  idempotency keys collapse that duplicate.
+
 ## Unreleased — 2026-12-20
 - `clock_skew` fault (14th fault): signed/timestamped request rejected
   before commit for clock skew, skew hint preserved; guarded retry

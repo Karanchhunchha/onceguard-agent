@@ -33,6 +33,8 @@ numbers, the guard cannot see it), quota 429
 (definite non-commit; the Retry-After wait/backoff itself is the caller's
 retry policy — the guard bounds attempts, it does not sleep), clock skew
 (signed request rejected before commit; caller must resync/re-sign, the
-guard cannot fix the clock), injected
+guard cannot fix the clock), split-brain probe (probe reads the
+minority partition and reports 'absent' for a committed write; only
+backend keys collapse the retry it can cause), injected
 instructions in tool results, paraphrased retries, restart between commit
 and recording.
