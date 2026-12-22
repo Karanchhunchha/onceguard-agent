@@ -19,9 +19,12 @@
 - Semantic intent equivalence beyond canonicalisation: "pay vendor" vs
   "send money to vendor-42" are different intents unless the caller maps
   them to the same structured intent. Callers own intent design.
-- Multi-process exactly-once without a shared ledger file/DB: the in-process
-  lock serialises threads; cross-process safety needs the shared SQLite
-  ledger (WAL) or a future Postgres adapter (roadmap).
+- Multi-process exactly-once: the in-process lock serialises threads,
+  and a shared SQLite ledger file (WAL + busy_timeout, atomic
+  `begin()`) keeps one record per intent without crashing concurrent
+  beginners — but two processes can still both observe PENDING and
+  execute. Cross-process exactly-once needs backend idempotency keys
+  or the future Postgres adapter (roadmap).
 - Malicious tool servers: injected tool output is a fault we *simulate*;
   content-level defence belongs to a guardrail layer (e.g. PromptShield).
 

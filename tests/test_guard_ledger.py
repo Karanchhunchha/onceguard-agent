@@ -1,3 +1,5 @@
+import os
+import tempfile
 import threading
 import unittest
 
@@ -34,6 +36,39 @@ class TestLedger(unittest.TestCase):
         r2 = led.begin("charge", {"amount": 5})
         self.assertEqual(r1.key, r2.key)
         self.assertEqual(len(led.all_records()), 1)
+
+    def test_begin_concurrent_connections_same_file(self):
+        # Two processes/connections sharing one ledger file racing to
+        # begin the same intent: exactly one PENDING record, no
+        # UNIQUE-constraint or database-locked crash for the losers.
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        try:
+            ledgers = [IntentLedger(path) for _ in range(8)]
+            errors = []
+
+            def go(led):
+                try:
+                    for _ in range(20):
+                        led.begin("charge", {"to": "v", "amount": 10},
+                                  "payments")
+                except Exception as exc:  # noqa: BLE001 - collected
+                    errors.append(repr(exc))
+
+            threads = [threading.Thread(target=go, args=(led,))
+                       for led in ledgers]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            self.assertEqual(errors, [])
+            records = ledgers[0].all_records()
+            self.assertEqual(len(records), 1)
+            self.assertEqual(len(ledgers[0].history(records[0].key)), 1)
+        finally:
+            for suffix in ("", "-wal", "-shm"):
+                if os.path.exists(path + suffix):
+                    os.unlink(path + suffix)
 
     def test_committed_is_terminal(self):
         led = IntentLedger()

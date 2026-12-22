@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — 2026-12-22
+- Ledger `begin()` race fix: concurrent connections/processes sharing
+  one ledger file and beginning the same intent could crash the loser
+  with a UNIQUE-constraint / "database is locked" error (check-then-
+  insert was not atomic despite the docstring). Now `INSERT OR IGNORE`
+  (only the inserter logs the PENDING transition) plus WAL +
+  `busy_timeout`, which `docs/GUARANTEE.md` already claimed. Honest
+  limit unchanged: this stops the crash and keeps one record; two
+  processes can still both see PENDING and execute — true
+  multi-process exactly-once still needs the Postgres adapter
+  (roadmap) or backend idempotency keys. 67 tests.
+
 ## Unreleased — 2026-12-21
 - `split_brain` fault (15th fault): write commits on the majority
   partition, read-back probe hits the minority partition and reports

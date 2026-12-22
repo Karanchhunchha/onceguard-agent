@@ -85,10 +85,18 @@ class IntentLedger:
     """SQLite-backed (or :memory:) ledger. Thread-safe."""
 
     def __init__(self, path: str = ":memory:") -> None:
-        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn = sqlite3.connect(path, check_same_thread=False,
+                                     timeout=10.0)
         self._conn.row_factory = sqlite3.Row
         self._lock = threading.RLock()
         with self._lock:
+            # Shared-file ledgers are the cross-process story (see
+            # docs/GUARANTEE.md): WAL lets readers proceed while one
+            # writer holds the lock, busy_timeout makes contenders
+            # wait instead of crashing with "database is locked".
+            # Both are no-ops for a :memory: ledger.
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA busy_timeout=10000")
             self._conn.execute("""
                 CREATE TABLE IF NOT EXISTS intents (
                     key TEXT PRIMARY KEY, tool TEXT NOT NULL, scope TEXT NOT NULL,
@@ -122,14 +130,17 @@ class IntentLedger:
         key = intent_key(tool, intent, scope)
         now = time.time()
         with self._lock:
-            existing = self._row(key)
-            if existing is not None:
-                return existing
-            self._conn.execute(
-                "INSERT INTO intents VALUES (?,?,?,?,?,0,NULL,'',?,?)",
+            # INSERT OR IGNORE, not check-then-insert: another
+            # connection/process may create the same intent between
+            # a check and an insert, and the loser must get the
+            # existing record, not a UNIQUE-constraint crash. Only
+            # the connection that actually inserted logs "begin".
+            cur = self._conn.execute(
+                "INSERT OR IGNORE INTO intents VALUES (?,?,?,?,?,0,NULL,'',?,?)",
                 (key, tool, scope, canonical_json(canonicalise_intent(intent)),
                  IntentState.PENDING.value, now, now))
-            self._log(key, None, IntentState.PENDING, "begin")
+            if cur.rowcount:
+                self._log(key, None, IntentState.PENDING, "begin")
             self._conn.commit()
             return self._row(key)  # type: ignore[return-value]
 
