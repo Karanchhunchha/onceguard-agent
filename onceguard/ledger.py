@@ -14,6 +14,7 @@ import json
 import sqlite3
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -44,18 +45,25 @@ class IntentState(str, Enum):
 def canonicalise_intent(value: Any) -> Any:
     """Normalise an intent so paraphrased retries map to the same key.
 
-    Drops volatile fields, trims/collapses whitespace, lower-cases strings,
+    Drops volatile fields, trims/collapses whitespace, case-folds strings,
+    Unicode-normalises (NFC, so composed and decomposed accents match),
     normalises numbers (100.0 == 100), sorts dict keys and list-of-dict items
     only when the list is a set-like 'items' collection is NOT assumed:
     order is preserved for lists (order can matter for batches).
     """
     if isinstance(value, dict):
-        return {str(k): canonicalise_intent(v) for k, v in sorted(value.items())
-                if str(k).lower() not in VOLATILE_FIELDS}
+        return {unicodedata.normalize("NFC", str(k)):
+                canonicalise_intent(v)
+                for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))
+                if str(k).casefold() not in VOLATILE_FIELDS}
     if isinstance(value, (list, tuple)):
         return [canonicalise_intent(v) for v in value]
     if isinstance(value, str):
-        return " ".join(value.strip().lower().split())
+        # NFC before and after casefold: casefold can itself emit
+        # decomposed sequences (e.g. 'İ' -> 'i̇').
+        folded = unicodedata.normalize("NFC", value).casefold()
+        return unicodedata.normalize(
+            "NFC", " ".join(folded.strip().split()))
     if isinstance(value, float) and value.is_integer():
         return int(value)
     return value

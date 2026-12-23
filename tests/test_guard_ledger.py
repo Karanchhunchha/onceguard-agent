@@ -28,6 +28,14 @@ class TestIntentKey(unittest.TestCase):
         self.assertEqual(canonicalise_intent({"A": [" B  C "]}),
                          {"A": ["b c"]})
 
+    def test_unicode_equivalent_intent_same_key(self):
+        # Composed vs decomposed accents and ß/SS are the same intent
+        # typed two ways; different keys would let a retry duplicate.
+        a = intent_key("pay", {"to": "Café Müller", "note": "STRASSE"})
+        b = intent_key("pay", {"to": "Cafe\u0301 Mu\u0308ller",
+                               "note": "straße"})
+        self.assertEqual(a, b)
+
 
 class TestLedger(unittest.TestCase):
     def test_begin_idempotent(self):

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — 2026-12-23
+- Unicode canonicalisation fix: the same intent typed with composed
+  vs decomposed accents (or `ß` vs `SS`) produced different intent
+  keys, so a retry could slip past the ledger as a "new" intent.
+  `canonicalise_intent` now NFC-normalises and case-folds strings
+  (and NFC-normalises dict keys). Honest caveat: intent keys change
+  for non-ASCII intents, so records written by older versions for
+  such intents will not match new keys; ASCII intent keys are
+  unchanged. 68 tests.
+
 ## Unreleased — 2026-12-22
 - Ledger `begin()` race fix: concurrent connections/processes sharing
   one ledger file and beginning the same intent could crash the loser

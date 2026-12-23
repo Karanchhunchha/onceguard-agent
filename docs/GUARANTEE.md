@@ -19,6 +19,9 @@
 - Semantic intent equivalence beyond canonicalisation: "pay vendor" vs
   "send money to vendor-42" are different intents unless the caller maps
   them to the same structured intent. Callers own intent design.
+  Canonicalisation does cover Unicode equivalence (NFC + case-fold, so
+  composed/decomposed accents and `ß`/`SS` match); keys for non-ASCII
+  intents changed when that landed (2026-12-23), ASCII keys did not.
 - Multi-process exactly-once: the in-process lock serialises threads,
   and a shared SQLite ledger file (WAL + busy_timeout, atomic
   `begin()`) keeps one record per intent without crashing concurrent
