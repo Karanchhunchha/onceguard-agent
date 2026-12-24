@@ -1,4 +1,5 @@
 import os
+from decimal import Decimal
 import tempfile
 import threading
 import unittest
@@ -27,6 +28,29 @@ class TestIntentKey(unittest.TestCase):
     def test_canonicalise_nested(self):
         self.assertEqual(canonicalise_intent({"A": [" B  C "]}),
                          {"A": ["b c"]})
+
+    def test_decimal_and_set_intent_same_key(self):
+        # Money often arrives as Decimal; a retry re-typed as int/float
+        # is the same intent, not a second charge. Sets must key
+        # deterministically too: str(set) order varies across processes
+        # (hash randomisation), so a restart retry used to miss the ledger.
+        self.assertEqual(intent_key("charge", {"amount": Decimal("499.00")}),
+                         intent_key("charge", {"amount": 499}))
+        self.assertEqual(intent_key("charge", {"amount": Decimal("499.50")}),
+                         intent_key("charge", {"amount": 499.5}))
+        self.assertEqual(
+            intent_key("tag", {"tags": {"alpha", "beta", "gamma"}}),
+            intent_key("tag", {"tags": frozenset({"gamma", "alpha", "beta"})}))
+        # High-precision Decimal must not collapse onto its float rounding
+        # or onto the same digits typed as a string.
+        precise = Decimal("0.123456789012345678")
+        self.assertNotEqual(intent_key("charge", {"amount": precise}),
+                            intent_key("charge", {"amount": float(precise)}))
+        self.assertNotEqual(intent_key("charge", {"amount": precise}),
+                            intent_key("charge", {"amount": str(precise)}))
+        self.assertEqual(intent_key("charge", {"amount": precise}),
+                         intent_key("charge",
+                                    {"amount": Decimal("0.1234567890123456780")}))
 
     def test_unicode_equivalent_intent_same_key(self):
         # Composed vs decomposed accents and ß/SS are the same intent

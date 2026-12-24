@@ -15,6 +15,7 @@ import sqlite3
 import threading
 import time
 import unicodedata
+from decimal import Decimal
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -47,9 +48,10 @@ def canonicalise_intent(value: Any) -> Any:
 
     Drops volatile fields, trims/collapses whitespace, case-folds strings,
     Unicode-normalises (NFC, so composed and decomposed accents match),
-    normalises numbers (100.0 == 100), sorts dict keys and list-of-dict items
-    only when the list is a set-like 'items' collection is NOT assumed:
-    order is preserved for lists (order can matter for batches).
+    normalises numbers (100.0 == 100, Decimal("499.00") == 499), and sorts
+    dict keys. Sets/frozensets become sorted lists (str(set) order varies
+    across processes, which would break restart dedupe); list order is
+    preserved (order can matter for batches).
     """
     if isinstance(value, dict):
         return {unicodedata.normalize("NFC", str(k)):
@@ -58,6 +60,22 @@ def canonicalise_intent(value: Any) -> Any:
                 if str(k).casefold() not in VOLATILE_FIELDS}
     if isinstance(value, (list, tuple)):
         return [canonicalise_intent(v) for v in value]
+    if isinstance(value, (set, frozenset)):
+        items = [canonicalise_intent(v) for v in value]
+        return sorted(items, key=canonical_json)
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            return {"__decimal__": str(value)}
+        if value == value.to_integral_value():
+            return int(value)
+        as_float = float(value)
+        if Decimal(as_float) == value:
+            return as_float
+        # Too precise for float: keep exact digits (tagged, so it cannot
+        # collide with the same digits typed as a string) instead of
+        # collapsing onto the float rounding of a different amount.
+        # Not Decimal.normalize(): that rounds to the 28-digit context.
+        return {"__decimal__": format(value, "f").rstrip("0").rstrip(".")}
     if isinstance(value, str):
         # NFC before and after casefold: casefold can itself emit
         # decomposed sequences (e.g. 'İ' -> 'i̇').

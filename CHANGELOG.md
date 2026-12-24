@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — 2026-12-24
+- Decimal/set canonicalisation fix: money typed as `Decimal("499.00")`
+  keyed differently from `499`/`499.5`, so a re-typed retry could slip
+  past the ledger as a "new" intent; and set/frozenset intents keyed
+  via `str(set)`, whose order varies across processes (hash
+  randomisation), so a restart retry missed the durable ledger.
+  `canonicalise_intent` now maps Decimal to int/float when exact
+  (high-precision Decimals keep exact tagged digits, never collapsing
+  onto their float rounding or the same digits as a string) and sorts
+  sets deterministically. Honest caveat: keys change for intents that
+  contained Decimal/set values (previously unstable or unmatched
+  anyway); plain JSON-like intent keys are unchanged. Other non-JSON
+  types still fall back to `str()` — keep intents JSON-like. 69 tests.
+
 ## Unreleased — 2026-12-23
 - Unicode canonicalisation fix: the same intent typed with composed
   vs decomposed accents (or `ß` vs `SS`) produced different intent
