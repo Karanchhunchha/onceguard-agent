@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — 2026-12-25
+- Dict-key canonicalisation fix: string values were case-folded but
+  dict keys were not, so a retry that re-cased field names
+  (`{"Amount": 499}` vs `{"amount": 499}`) keyed as a "new" intent
+  and could slip past the ledger. `canonicalise_intent` now
+  case-folds keys (NFC before/after, like values). Keys that fold
+  together with the same value merge; with different values
+  (`{"Amount": 5, "amount": 6}`) it raises `ValueError` — fail
+  closed instead of silently dropping a field. Honest caveat: keys
+  change for intents with non-lowercase field names, so records
+  written by older versions for such intents will not match new
+  keys; all-lowercase intent keys are unchanged. 70 tests.
+
 ## Unreleased — 2026-12-24
 - Decimal/set canonicalisation fix: money typed as `Decimal("499.00")`
   keyed differently from `499`/`499.5`, so a re-typed retry could slip

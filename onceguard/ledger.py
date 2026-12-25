@@ -46,18 +46,33 @@ class IntentState(str, Enum):
 def canonicalise_intent(value: Any) -> Any:
     """Normalise an intent so paraphrased retries map to the same key.
 
-    Drops volatile fields, trims/collapses whitespace, case-folds strings,
-    Unicode-normalises (NFC, so composed and decomposed accents match),
-    normalises numbers (100.0 == 100, Decimal("499.00") == 499), and sorts
-    dict keys. Sets/frozensets become sorted lists (str(set) order varies
-    across processes, which would break restart dedupe); list order is
-    preserved (order can matter for batches).
+    Drops volatile fields, trims/collapses whitespace, case-folds strings
+    and dict keys, Unicode-normalises (NFC, so composed and decomposed
+    accents match), normalises numbers (100.0 == 100,
+    Decimal("499.00") == 499), and sorts dict keys. Sets/frozensets
+    become sorted lists (str(set) order varies across processes, which
+    would break restart dedupe); list order is preserved (order can
+    matter for batches).
     """
     if isinstance(value, dict):
-        return {unicodedata.normalize("NFC", str(k)):
-                canonicalise_intent(v)
-                for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))
-                if str(k).casefold() not in VOLATILE_FIELDS}
+        out: dict[str, Any] = {}
+        for k, v in sorted(value.items(), key=lambda kv: str(kv[0])):
+            if str(k).casefold() in VOLATILE_FIELDS:
+                continue
+            # Keys case-fold like string values: {"Amount": 499} and
+            # {"amount": 499} are one intent re-typed, not two charges.
+            key = unicodedata.normalize(
+                "NFC", unicodedata.normalize("NFC", str(k)).casefold())
+            canon_v = canonicalise_intent(v)
+            if key in out and out[key] != canon_v:
+                # e.g. {"Amount": 5, "amount": 6}: ambiguous intent.
+                # Fail closed instead of silently dropping one field
+                # (which could also merge two distinct intents).
+                raise ValueError(
+                    f"ambiguous intent keys fold to {key!r} with "
+                    f"different values")
+            out[key] = canon_v
+        return out
     if isinstance(value, (list, tuple)):
         return [canonicalise_intent(v) for v in value]
     if isinstance(value, (set, frozenset)):

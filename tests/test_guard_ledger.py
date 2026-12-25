@@ -27,7 +27,7 @@ class TestIntentKey(unittest.TestCase):
 
     def test_canonicalise_nested(self):
         self.assertEqual(canonicalise_intent({"A": [" B  C "]}),
-                         {"A": ["b c"]})
+                         {"a": ["b c"]})
 
     def test_decimal_and_set_intent_same_key(self):
         # Money often arrives as Decimal; a retry re-typed as int/float
@@ -59,6 +59,23 @@ class TestIntentKey(unittest.TestCase):
         b = intent_key("pay", {"to": "Cafe\u0301 Mu\u0308ller",
                                "note": "straße"})
         self.assertEqual(a, b)
+
+    def test_key_case_equivalent_intent_same_key(self):
+        # Values were case-folded but dict keys were not, so a retry
+        # that re-cased field names keyed as a "new" intent and could
+        # execute twice.
+        self.assertEqual(
+            intent_key("charge", {"Amount": 499, "Currency": "INR"}),
+            intent_key("charge", {"amount": 499, "currency": "inr"}))
+        self.assertEqual(canonicalise_intent({"A": [{"B": 1}]}),
+                         {"a": [{"b": 1}]})
+        # Same folded key, same value: one field typed twice, merges.
+        self.assertEqual(canonicalise_intent({"Amount": 5, "amount": 5}),
+                         {"amount": 5})
+        # Same folded key, different values: ambiguous intent must
+        # fail closed, never silently drop one field.
+        with self.assertRaises(ValueError):
+            canonicalise_intent({"Amount": 5, "amount": 6})
 
 
 class TestLedger(unittest.TestCase):

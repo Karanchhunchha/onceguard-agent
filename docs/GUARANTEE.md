@@ -19,11 +19,14 @@
 - Semantic intent equivalence beyond canonicalisation: "pay vendor" vs
   "send money to vendor-42" are different intents unless the caller maps
   them to the same structured intent. Callers own intent design.
-  Canonicalisation does cover Unicode equivalence (NFC + case-fold, so
-  composed/decomposed accents and `ß`/`SS` match) and numeric/set
-  typing (`Decimal("499.00")` == `499`, sets key deterministically
-  across processes; 2026-12-24). Keys for plain JSON-like intents are
-  unchanged by either; other non-JSON types fall back to `str()`.
+  Canonicalisation does cover Unicode equivalence (NFC + case-fold of
+  values and dict keys, so composed/decomposed accents, `ß`/`SS`, and
+  `{"Amount": 499}` vs `{"amount": 499}` match; keys folding together
+  with different values raise instead of dropping a field) and
+  numeric/set typing (`Decimal("499.00")` == `499`, sets key
+  deterministically across processes; 2026-12-24/25). Keys for
+  all-lowercase JSON-like intents are unchanged; other non-JSON types
+  fall back to `str()`.
 - Multi-process exactly-once: the in-process lock serialises threads,
   and a shared SQLite ledger file (WAL + busy_timeout, atomic
   `begin()`) keeps one record per intent without crashing concurrent
