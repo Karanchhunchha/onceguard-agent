@@ -57,12 +57,15 @@ def canonicalise_intent(value: Any) -> Any:
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         for k, v in sorted(value.items(), key=lambda kv: str(kv[0])):
-            if str(k).casefold() in VOLATILE_FIELDS:
+            # Keys canonicalise exactly like string values (case-fold,
+            # trim/collapse whitespace): {"Amount": 499},
+            # {" amount ": 499} and {"amount": 499} are one intent
+            # re-typed, not two charges. Volatile-field dropping uses
+            # the canonical key too, so a padded " request_id " cannot
+            # escape it and make every retry look new.
+            key = _canonical_str(str(k))
+            if key in VOLATILE_FIELDS:
                 continue
-            # Keys case-fold like string values: {"Amount": 499} and
-            # {"amount": 499} are one intent re-typed, not two charges.
-            key = unicodedata.normalize(
-                "NFC", unicodedata.normalize("NFC", str(k)).casefold())
             canon_v = canonicalise_intent(v)
             if key in out and out[key] != canon_v:
                 # e.g. {"Amount": 5, "amount": 6}: ambiguous intent.
@@ -92,14 +95,18 @@ def canonicalise_intent(value: Any) -> Any:
         # Not Decimal.normalize(): that rounds to the 28-digit context.
         return {"__decimal__": format(value, "f").rstrip("0").rstrip(".")}
     if isinstance(value, str):
-        # NFC before and after casefold: casefold can itself emit
-        # decomposed sequences (e.g. 'İ' -> 'i̇').
-        folded = unicodedata.normalize("NFC", value).casefold()
-        return unicodedata.normalize(
-            "NFC", " ".join(folded.strip().split()))
+        return _canonical_str(value)
     if isinstance(value, float) and value.is_integer():
         return int(value)
     return value
+
+
+def _canonical_str(value: str) -> str:
+    # NFC before and after casefold: casefold can itself emit
+    # decomposed sequences (e.g. 'İ' -> 'i̇').
+    folded = unicodedata.normalize("NFC", value).casefold()
+    return unicodedata.normalize(
+        "NFC", " ".join(folded.strip().split()))
 
 
 def intent_key(tool: str, intent: Any, scope: str = "default") -> str:

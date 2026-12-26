@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — 2026-12-26
+- Dict-key whitespace canonicalisation fix: string values were
+  trimmed/whitespace-collapsed but dict keys were not, so a retry
+  with padded field names (`{" amount ": 499}`) keyed as a "new"
+  intent, and a padded volatile key (`{" request_id ": …}`) escaped
+  volatile-field dropping so every retry looked new. Keys now
+  canonicalise exactly like string values (shared `_canonical_str`),
+  and volatile dropping checks the canonical key. Keys that fold
+  together merge / raise on different values, as before. Honest
+  caveat: keys change for intents with padded/multi-space field
+  names, so records written by older versions for such intents will
+  not match new keys; unpadded intent keys are unchanged. 71 tests.
+
 ## Unreleased — 2026-12-25
 - Dict-key canonicalisation fix: string values were case-folded but
   dict keys were not, so a retry that re-cased field names

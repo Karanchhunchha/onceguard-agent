@@ -142,7 +142,7 @@ observability stack, gate releases with campaigns in CI.
 ## Development
 
 ```bash
-python -m unittest discover -s tests -v   # 70 tests incl. property tests
+python -m unittest discover -s tests -v   # 71 tests incl. property tests
 python benchmarks/run_benchmark.py        # regenerate RESULTS.md
 ```
 

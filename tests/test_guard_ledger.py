@@ -77,6 +77,23 @@ class TestIntentKey(unittest.TestCase):
         with self.assertRaises(ValueError):
             canonicalise_intent({"Amount": 5, "amount": 6})
 
+    def test_key_whitespace_equivalent_intent_same_key(self):
+        # Values are trimmed/whitespace-collapsed but dict keys were
+        # not, so a retry with padded field names keyed as a "new"
+        # intent; a padded volatile key also escaped volatile-field
+        # dropping, so every retry looked new.
+        self.assertEqual(
+            intent_key("charge", {" amount ": 499, "unit  price": 10,
+                                  " request_id ": "abc"}),
+            intent_key("charge", {"amount": 499, "unit price": 10,
+                                  "request_id": "xyz"}))
+        # Padded and unpadded spellings of one field merge / fail
+        # closed exactly like case-folded spellings.
+        self.assertEqual(canonicalise_intent({" amount": 5, "amount ": 5}),
+                         {"amount": 5})
+        with self.assertRaises(ValueError):
+            canonicalise_intent({" amount": 5, "amount": 6})
+
 
 class TestLedger(unittest.TestCase):
     def test_begin_idempotent(self):
