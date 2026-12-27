@@ -94,6 +94,25 @@ class TestIntentKey(unittest.TestCase):
         with self.assertRaises(ValueError):
             canonicalise_intent({" amount": 5, "amount": 6})
 
+    def test_invisible_format_chars_same_key(self):
+        # BOM / zero-width space / word joiner ride along invisibly in
+        # copy-pasted or model-emitted text: a retry carrying them in a
+        # value or field name keyed as a "new" intent, and a volatile
+        # key prefixed with one escaped volatile-field dropping.
+        self.assertEqual(
+            intent_key("pay", {"\ufeffto": "Asha\u200b", "amount": 499,
+                               "\ufeffrequest_id": "abc"}),
+            intent_key("pay", {"to": "asha", "amount": 499,
+                               "request_id": "xyz"}))
+        self.assertEqual(canonicalise_intent({"note": "a\u2060b"}),
+                         {"note": "ab"})
+        # ZWJ/ZWNJ are NOT stripped: they change meaning in Indic and
+        # Persian script (and emoji), so those intents stay distinct.
+        self.assertNotEqual(intent_key("pay", {"to": "a\u200db"}),
+                            intent_key("pay", {"to": "ab"}))
+        self.assertNotEqual(intent_key("pay", {"to": "a\u200cb"}),
+                            intent_key("pay", {"to": "ab"}))
+
 
 class TestLedger(unittest.TestCase):
     def test_begin_idempotent(self):

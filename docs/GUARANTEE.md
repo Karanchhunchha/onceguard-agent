@@ -20,14 +20,17 @@
   "send money to vendor-42" are different intents unless the caller maps
   them to the same structured intent. Callers own intent design.
   Canonicalisation does cover Unicode equivalence (NFC + case-fold +
-  whitespace trim/collapse of values and dict keys, so
+  whitespace trim/collapse + invisible-format stripping (BOM,
+  zero-width space, word joiner; ZWJ/ZWNJ kept, they change meaning
+  in Indic/Persian script) of values and dict keys, so
   composed/decomposed accents, `ß`/`SS`, `{"Amount": 499}` and
-  `{" amount ": 499}` vs `{"amount": 499}` match, and a padded
-  volatile key still drops; keys folding together with different
-  values raise instead of dropping a field) and numeric/set typing
-  (`Decimal("499.00")` == `499`, sets key deterministically across
-  processes; 2026-12-24/25/26). Keys for unpadded all-lowercase
-  JSON-like intents are unchanged; other non-JSON types fall back
+  `{" amount ": 499}` vs `{"amount": 499}` match, and a padded or
+  BOM-prefixed volatile key still drops; keys folding together with
+  different values raise instead of dropping a field) and numeric/set
+  typing (`Decimal("499.00")` == `499`, sets key deterministically
+  across processes; 2026-12-24/25/26/27). Keys for unpadded
+  all-lowercase JSON-like intents without invisible format
+  characters are unchanged; other non-JSON types fall back
   to `str()`.
 - Multi-process exactly-once: the in-process lock serialises threads,
   and a shared SQLite ledger file (WAL + busy_timeout, atomic

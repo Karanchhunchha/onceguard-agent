@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — 2026-12-27
+- Invisible-format canonicalisation fix: BOM (U+FEFF), zero-width
+  space (U+200B) and word joiner (U+2060) ride along invisibly in
+  copy-pasted or model-emitted text, so a retry carrying them in a
+  value or field name keyed as a "new" intent, and a volatile key
+  prefixed with one (`{"\ufeffrequest_id": …}`) escaped volatile-field
+  dropping. `_canonical_str` now strips those three characters for
+  values and dict keys alike. ZWJ/ZWNJ are deliberately kept — they
+  change meaning in Indic and Persian script (and emoji), so intents
+  differing only by them stay distinct. Honest caveat: keys change
+  for intents that contained those invisible characters, so records
+  written by older versions for such intents will not match new
+  keys; all other intent keys are unchanged. 72 tests.
+
 ## Unreleased — 2026-12-26
 - Dict-key whitespace canonicalisation fix: string values were
   trimmed/whitespace-collapsed but dict keys were not, so a retry

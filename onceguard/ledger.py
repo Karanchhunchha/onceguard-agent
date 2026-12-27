@@ -46,8 +46,9 @@ class IntentState(str, Enum):
 def canonicalise_intent(value: Any) -> Any:
     """Normalise an intent so paraphrased retries map to the same key.
 
-    Drops volatile fields, trims/collapses whitespace, case-folds strings
-    and dict keys, Unicode-normalises (NFC, so composed and decomposed
+    Drops volatile fields, trims/collapses whitespace, strips invisible
+    format characters (BOM, zero-width space, word joiner), case-folds
+    strings and dict keys, Unicode-normalises (NFC, so composed and decomposed
     accents match), normalises numbers (100.0 == 100,
     Decimal("499.00") == 499), and sorts dict keys. Sets/frozensets
     become sorted lists (str(set) order varies across processes, which
@@ -101,10 +102,19 @@ def canonicalise_intent(value: Any) -> Any:
     return value
 
 
+# Invisible format characters that ride along in copy-pasted or
+# model-emitted text and carry no intent meaning: BOM (U+FEFF),
+# zero-width space (U+200B), word joiner (U+2060). ZWJ (U+200D) and
+# ZWNJ (U+200C) are deliberately NOT stripped: they change meaning in
+# Indic and Persian script (and emoji sequences).
+_INVISIBLE_FORMAT = {0xFEFF: None, 0x200B: None, 0x2060: None}
+
+
 def _canonical_str(value: str) -> str:
     # NFC before and after casefold: casefold can itself emit
     # decomposed sequences (e.g. 'İ' -> 'i̇').
     folded = unicodedata.normalize("NFC", value).casefold()
+    folded = folded.translate(_INVISIBLE_FORMAT)
     return unicodedata.normalize(
         "NFC", " ".join(folded.strip().split()))
 
