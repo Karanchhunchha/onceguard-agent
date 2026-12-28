@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — 2026-12-28
+- Volatile-field spelling fix: volatile fields were matched only in
+  snake_case, so the camelCase/kebab-case spellings JSON/MCP tools
+  actually emit (`requestId`, `trace-id`, `idempotencyKey`,
+  `clientRequestId`) escaped volatile-field dropping and every retry
+  — each carrying a fresh id — keyed as a "new" intent that could
+  execute twice. Volatile matching is now separator-insensitive
+  (`request_id`/`requestId`/`request-id`/`request id` all drop).
+  Ordinary fields are not reduced this way: `unit-price`,
+  `unit_price` and `unitPrice` stay distinct intents. Honest caveat:
+  keys change for intents that carried a non-snake_case volatile
+  field, so records written by older versions for such intents will
+  not match new keys; all other intent keys are unchanged. 73 tests.
+
 ## Unreleased — 2026-12-27
 - Invisible-format canonicalisation fix: BOM (U+FEFF), zero-width
   space (U+200B) and word joiner (U+2060) ride along invisibly in

@@ -113,6 +113,32 @@ class TestIntentKey(unittest.TestCase):
         self.assertNotEqual(intent_key("pay", {"to": "a\u200cb"}),
                             intent_key("pay", {"to": "ab"}))
 
+    def test_volatile_field_spelling_variants_dropped(self):
+        # Volatile fields were matched only in snake_case, so the
+        # camelCase/kebab-case spellings JSON/MCP tools actually emit
+        # (requestId, trace-id, idempotencyKey) escaped dropping and
+        # every retry — each with a fresh id — keyed as a new intent.
+        base = intent_key("charge", {"amount": 499})
+        for spelling in ("requestId", "RequestId", "request-id",
+                         "request id", "traceId", "trace-id",
+                         "idempotencyKey", "clientRequestId",
+                         "client-request-id", "timeStamp", "time-stamp"):
+            self.assertEqual(
+                intent_key("charge", {"amount": 499, spelling: "abc"}),
+                base, spelling)
+            self.assertEqual(
+                intent_key("charge", {"amount": 499, spelling: "xyz"}),
+                base, spelling)
+        # Only volatile matching is spelling-insensitive: ordinary
+        # fields keep their separators, so unit-price / unit_price /
+        # unitPrice stay distinct intents (no silent merging).
+        self.assertNotEqual(
+            intent_key("charge", {"unit-price": 10}),
+            intent_key("charge", {"unit_price": 10}))
+        self.assertNotEqual(
+            intent_key("charge", {"unitPrice": 10}),
+            intent_key("charge", {"unit_price": 10}))
+
 
 class TestLedger(unittest.TestCase):
     def test_begin_idempotent(self):

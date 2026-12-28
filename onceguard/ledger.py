@@ -26,6 +26,19 @@ VOLATILE_FIELDS = {"timestamp", "ts", "request_id", "trace_id", "nonce",
                    "idempotency_key", "client_request_id", "attempt"}
 
 
+def _volatile_key(key: str) -> str:
+    # Separator-insensitive form for volatile matching only:
+    # request_id / requestId / request-id / "request id" all reduce to
+    # "requestid". JSON/MCP tools emit camelCase, so matching only the
+    # snake_case spelling let a fresh requestId on every retry key as
+    # a new intent. Ordinary keys are NOT reduced this way — unit-price
+    # and unit_price stay distinct fields.
+    return key.replace("_", "").replace("-", "").replace(" ", "")
+
+
+_VOLATILE_KEYS = {_volatile_key(f) for f in VOLATILE_FIELDS}
+
+
 class IntentState(str, Enum):
     PENDING = "pending"
     COMMITTED = "committed"
@@ -63,9 +76,12 @@ def canonicalise_intent(value: Any) -> Any:
             # {" amount ": 499} and {"amount": 499} are one intent
             # re-typed, not two charges. Volatile-field dropping uses
             # the canonical key too, so a padded " request_id " cannot
-            # escape it and make every retry look new.
+            # escape it and make every retry look new. The volatile
+            # check is also separator-insensitive (requestId /
+            # request-id drop like request_id); ordinary keys keep
+            # their separators and stay distinct.
             key = _canonical_str(str(k))
-            if key in VOLATILE_FIELDS:
+            if _volatile_key(key) in _VOLATILE_KEYS:
                 continue
             canon_v = canonicalise_intent(v)
             if key in out and out[key] != canon_v:
