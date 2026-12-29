@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — 2026-12-29
+- Bytes canonicalisation fix: bytes values fell through to
+  `canonical_json`'s `default=str`, so `b"abc"` keyed as the string
+  `"b'abc'"` — a distinct intent typed as that literal string
+  collided and would be blocked as a duplicate — while
+  `bytearray(b"abc")`, the same content re-typed, keyed differently
+  and could execute twice. Bytes/bytearray now tag exact content as
+  hex (`{"__bytes__": "616263"}`, like high-precision Decimal), and
+  a UTF-8 bytes field name (`b"Amount"`, msgpack/Redis-style) is the
+  same field as its string spelling, volatile names included.
+  Honest caveat: keys change for intents containing bytes values or
+  bytes field names, so records written by older versions for such
+  intents will not match new keys; JSON-like intent keys are
+  unchanged. 74 tests.
+
 ## Unreleased — 2026-12-28
 - Volatile-field spelling fix: volatile fields were matched only in
   snake_case, so the camelCase/kebab-case spellings JSON/MCP tools

@@ -139,6 +139,29 @@ class TestIntentKey(unittest.TestCase):
             intent_key("charge", {"unitPrice": 10}),
             intent_key("charge", {"unit_price": 10}))
 
+    def test_bytes_intent_keyed_by_content_not_repr(self):
+        # Bytes fell through to canonical_json's default=str, so
+        # b"abc" keyed as the string "b'abc'" — a distinct intent
+        # typed as that literal string collided and would be blocked
+        # as a duplicate — while bytearray(b"abc"), the same content
+        # re-typed, keyed differently and could execute twice.
+        self.assertEqual(intent_key("upload", {"blob": b"abc"}),
+                         intent_key("upload", {"blob": bytearray(b"abc")}))
+        self.assertNotEqual(intent_key("upload", {"blob": b"abc"}),
+                            intent_key("upload", {"blob": "b'abc'"}))
+        self.assertNotEqual(intent_key("upload", {"blob": b"abc"}),
+                            intent_key("upload", {"blob": "abc"}))
+        self.assertNotEqual(intent_key("upload", {"blob": b"abc"}),
+                            intent_key("upload", {"blob": b"abd"}))
+        # Non-UTF-8 bytes key by exact content too, never by repr.
+        self.assertEqual(canonicalise_intent({"blob": b"\xff\x00"}),
+                         {"blob": {"__bytes__": "ff00"}})
+        # A bytes field name (msgpack/Redis-style) is the same field
+        # as its UTF-8 string spelling, volatile names included.
+        self.assertEqual(
+            intent_key("charge", {b"Amount": 499, b"request_id": "abc"}),
+            intent_key("charge", {"amount": 499, "request_id": "xyz"}))
+
 
 class TestLedger(unittest.TestCase):
     def test_begin_idempotent(self):

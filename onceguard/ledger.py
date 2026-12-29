@@ -63,7 +63,9 @@ def canonicalise_intent(value: Any) -> Any:
     format characters (BOM, zero-width space, word joiner), case-folds
     strings and dict keys, Unicode-normalises (NFC, so composed and decomposed
     accents match), normalises numbers (100.0 == 100,
-    Decimal("499.00") == 499), and sorts dict keys. Sets/frozensets
+    Decimal("499.00") == 499), tags bytes/bytearray by exact content
+    (hex, so b"abc" cannot collide with the string "b'abc'" through a
+    str() fallback), and sorts dict keys. Sets/frozensets
     become sorted lists (str(set) order varies across processes, which
     would break restart dedupe); list order is preserved (order can
     matter for batches).
@@ -79,7 +81,15 @@ def canonicalise_intent(value: Any) -> Any:
             # escape it and make every retry look new. The volatile
             # check is also separator-insensitive (requestId /
             # request-id drop like request_id); ordinary keys keep
-            # their separators and stay distinct.
+            # their separators and stay distinct. A bytes field name
+            # (msgpack/Redis-style) decodes as UTF-8 when it can, so
+            # b"Amount" is the same field as "amount" instead of the
+            # repr "b'amount'"; non-UTF-8 keys keep the str() form.
+            if isinstance(k, (bytes, bytearray)):
+                try:
+                    k = bytes(k).decode("utf-8")
+                except UnicodeDecodeError:
+                    pass
             key = _canonical_str(str(k))
             if _volatile_key(key) in _VOLATILE_KEYS:
                 continue
@@ -111,6 +121,12 @@ def canonicalise_intent(value: Any) -> Any:
         # collapsing onto the float rounding of a different amount.
         # Not Decimal.normalize(): that rounds to the 28-digit context.
         return {"__decimal__": format(value, "f").rstrip("0").rstrip(".")}
+    if isinstance(value, (bytes, bytearray)):
+        # Tag exact content (like high-precision Decimal): falling
+        # through to canonical_json's default=str keyed b"abc" as the
+        # string "b'abc'", colliding with that literal string intent,
+        # while bytearray(b"abc") keyed differently from b"abc".
+        return {"__bytes__": bytes(value).hex()}
     if isinstance(value, str):
         return _canonical_str(value)
     if isinstance(value, float) and value.is_integer():
