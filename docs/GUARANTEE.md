@@ -30,11 +30,15 @@
   `trace-id` drop like `request_id` while ordinary fields keep
   their separators (`unit-price` != `unit_price`); keys folding
   together with different values raise instead of dropping a field)
-  and numeric/set/bytes typing (`Decimal("499.00")` == `499`, sets key
-  deterministically across processes, bytes/bytearray tag exact
-  content so `b"abc"` cannot collide with the string `"b'abc'"` and
-  a UTF-8 bytes field name matches its string spelling;
-  2026-12-24/25/26/27/28/29). Keys
+  and numeric/set/bytes/datetime typing (`Decimal("499.00")` == `499`,
+  sets key deterministically across processes, bytes/bytearray tag
+  exact content so `b"abc"` cannot collide with the string
+  `"b'abc'"` and a UTF-8 bytes field name matches its string
+  spelling, aware datetimes key by instant in UTC so
+  `10:00+05:30` == `04:30Z` while naive datetimes key as written
+  with no zone assumed and dates tag separately from their ISO
+  string and from midnight datetime; 2026-12-24/25/26/27/28/29/30).
+  Keys
   for unpadded all-lowercase JSON-like intents without invisible
   format characters or non-snake_case volatile fields are unchanged;
   other non-JSON types fall back

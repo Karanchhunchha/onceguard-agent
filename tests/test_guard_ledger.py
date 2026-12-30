@@ -1,4 +1,5 @@
 import os
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import tempfile
 import threading
@@ -161,6 +162,49 @@ class TestIntentKey(unittest.TestCase):
         self.assertEqual(
             intent_key("charge", {b"Amount": 499, b"request_id": "abc"}),
             intent_key("charge", {"amount": 499, "request_id": "xyz"}))
+
+    def test_datetime_intent_keyed_by_instant_not_spelling(self):
+        # Datetimes fell through to canonical_json's default=str, so
+        # the same instant spelled in two zones (10:00 IST == 04:30
+        # UTC) keyed as two intents and a retry re-expressed in UTC
+        # could execute twice, while a naive datetime collided with
+        # its literal str() spelling typed as a string.
+        ist = timezone(timedelta(hours=5, minutes=30))
+        self.assertEqual(
+            intent_key("book", {"at": datetime(2026, 12, 30, 10, 0,
+                                                tzinfo=ist)}),
+            intent_key("book", {"at": datetime(2026, 12, 30, 4, 30,
+                                                tzinfo=timezone.utc)}))
+        self.assertEqual(
+            canonicalise_intent({"at": datetime(2026, 12, 30, 10, 0,
+                                                 tzinfo=ist)}),
+            {"at": {"__datetime__": "2026-12-30T04:30:00+00:00"}})
+        # A naive datetime has no zone to convert from: it keys as
+        # written, stays distinct from every aware spelling (no zone
+        # is assumed), and no longer collides with its str() string.
+        naive = datetime(2026, 12, 30, 10, 0)
+        self.assertEqual(canonicalise_intent({"at": naive}),
+                         {"at": {"__datetime__": "2026-12-30T10:00:00"}})
+        self.assertNotEqual(intent_key("book", {"at": naive}),
+                            intent_key("book", {"at": str(naive)}))
+        self.assertNotEqual(
+            intent_key("book", {"at": naive}),
+            intent_key("book", {"at": naive.replace(tzinfo=timezone.utc)}))
+        # A plain date is its own typed value, not its ISO string,
+        # and never the midnight datetime of that day.
+        self.assertEqual(canonicalise_intent({"d": date(2026, 12, 30)}),
+                         {"d": {"__date__": "2026-12-30"}})
+        self.assertNotEqual(intent_key("book", {"d": date(2026, 12, 30)}),
+                            intent_key("book", {"d": "2026-12-30"}))
+        self.assertNotEqual(
+            intent_key("book", {"d": date(2026, 12, 30)}),
+            intent_key("book", {"d": datetime(2026, 12, 30)}))
+        # A datetime field name keys by instant too.
+        self.assertEqual(
+            intent_key("book", {datetime(2026, 12, 30, 10, 0,
+                                          tzinfo=ist): 5}),
+            intent_key("book", {datetime(2026, 12, 30, 4, 30,
+                                          tzinfo=timezone.utc): 5}))
 
 
 class TestLedger(unittest.TestCase):

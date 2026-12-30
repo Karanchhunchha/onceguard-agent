@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased — 2026-12-30
+- Datetime/date canonicalisation fix: datetimes fell through to
+  `canonical_json`'s `default=str`, so the same instant spelled in
+  two zones (`10:00+05:30` vs `04:30Z`) keyed as two intents — a
+  retry re-expressed in UTC could execute twice — while a naive
+  datetime collided with its literal `str()` spelling typed as a
+  string, and a plain `date` collided with its ISO string. Aware
+  datetimes now convert to UTC and tag by instant
+  (`{"__datetime__": "2026-12-30T04:30:00+00:00"}`); naive
+  datetimes key as written with no zone assumed and stay distinct
+  from every aware spelling; dates tag as `{"__date__": …}` and
+  never merge with that day's midnight datetime. A datetime field
+  name keys by instant too. Honest caveat: keys change for intents
+  containing datetime/date values or field names, so records
+  written by older versions for such intents will not match new
+  keys; JSON-like intent keys are unchanged. 75 tests.
+
 ## Unreleased — 2026-12-29
 - Bytes canonicalisation fix: bytes values fell through to
   `canonical_json`'s `default=str`, so `b"abc"` keyed as the string

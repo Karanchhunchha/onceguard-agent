@@ -15,6 +15,7 @@ import sqlite3
 import threading
 import time
 import unicodedata
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from dataclasses import dataclass
 from enum import Enum
@@ -65,7 +66,10 @@ def canonicalise_intent(value: Any) -> Any:
     accents match), normalises numbers (100.0 == 100,
     Decimal("499.00") == 499), tags bytes/bytearray by exact content
     (hex, so b"abc" cannot collide with the string "b'abc'" through a
-    str() fallback), and sorts dict keys. Sets/frozensets
+    str() fallback), keys aware datetimes by instant (converted to
+    UTC, so 10:00+05:30 == 04:30Z; naive datetimes key as written,
+    no zone assumed) and dates as their own tagged value, and sorts
+    dict keys. Sets/frozensets
     become sorted lists (str(set) order varies across processes, which
     would break restart dedupe); list order is preserved (order can
     matter for batches).
@@ -90,7 +94,14 @@ def canonicalise_intent(value: Any) -> Any:
                     k = bytes(k).decode("utf-8")
                 except UnicodeDecodeError:
                     pass
-            key = _canonical_str(str(k))
+            if isinstance(k, date):
+                # A datetime/date field name keys by instant/day, not
+                # by its str() spelling in whatever zone it arrived
+                # in; the tagged JSON form also keeps it distinct
+                # from a plain string field of the same spelling.
+                key = canonical_json(canonicalise_intent(k))
+            else:
+                key = _canonical_str(str(k))
             if _volatile_key(key) in _VOLATILE_KEYS:
                 continue
             canon_v = canonicalise_intent(v)
@@ -127,6 +138,25 @@ def canonicalise_intent(value: Any) -> Any:
         # string "b'abc'", colliding with that literal string intent,
         # while bytearray(b"abc") keyed differently from b"abc".
         return {"__bytes__": bytes(value).hex()}
+    if isinstance(value, datetime):
+        # Tag by instant (like bytes, instead of canonical_json's
+        # default=str): the same moment spelled 10:00+05:30 and
+        # 04:30Z is one intent, so aware datetimes convert to UTC
+        # before tagging — a retry re-expressed in another zone must
+        # not key as new and execute twice. A naive datetime has no
+        # zone to convert from, so it keys as written and stays
+        # distinct from every aware spelling; no zone is assumed.
+        # Tagging also stops a naive datetime colliding with its
+        # literal str() spelling typed as a string.
+        if value.tzinfo is not None and value.utcoffset() is not None:
+            value = value.astimezone(timezone.utc)
+        return {"__datetime__": value.isoformat()}
+    if isinstance(value, date):
+        # A plain date is its own typed value: tagged, so it cannot
+        # collide with its ISO string, and never merges with the
+        # midnight datetime of that day. (datetime is a date
+        # subclass, so this branch must stay after the one above.)
+        return {"__date__": value.isoformat()}
     if isinstance(value, str):
         return _canonical_str(value)
     if isinstance(value, float) and value.is_integer():
