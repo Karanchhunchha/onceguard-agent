@@ -206,6 +206,36 @@ class TestIntentKey(unittest.TestCase):
             intent_key("book", {datetime(2026, 12, 30, 4, 30,
                                           tzinfo=timezone.utc): 5}))
 
+    def test_numeric_dict_key_retyped_same_key(self):
+        # Numeric values canonicalise (1 == 1.0 == Decimal("1.00")),
+        # but numeric dict keys went through str(), so {1: ...},
+        # {1.0: ...} and {Decimal("1.00"): ...} keyed as three
+        # intents and a re-typed retry could execute twice. A numeric
+        # field name now canonicalises like a numeric value, landing
+        # on its JSON string spelling ("1"), which is how the same
+        # field arrives over JSON/MCP anyway.
+        base = intent_key("charge", {1: 5})
+        for key in (1.0, Decimal("1.00"), "1"):
+            self.assertEqual(intent_key("charge", {key: 5}), base, key)
+        self.assertEqual(intent_key("charge", {Decimal("1.50"): 5}),
+                         intent_key("charge", {1.5: 5}))
+        self.assertEqual(intent_key("charge", {Decimal("1.50"): 5}),
+                         intent_key("charge", {"1.5": 5}))
+        # A bool key is not the number 1 (JSON true != 1), and a
+        # high-precision Decimal key keeps its exact tagged digits
+        # instead of collapsing onto its float rounding or the same
+        # digits typed as a string — exactly like numeric values.
+        self.assertNotEqual(intent_key("charge", {True: 5}), base)
+        precise = Decimal("0.123456789012345678")
+        self.assertNotEqual(intent_key("charge", {precise: 5}),
+                            intent_key("charge", {float(precise): 5}))
+        self.assertNotEqual(intent_key("charge", {precise: 5}),
+                            intent_key("charge", {str(precise): 5}))
+        self.assertEqual(
+            intent_key("charge", {precise: 5}),
+            intent_key("charge",
+                       {Decimal("0.1234567890123456780"): 5}))
+
 
 class TestLedger(unittest.TestCase):
     def test_begin_idempotent(self):

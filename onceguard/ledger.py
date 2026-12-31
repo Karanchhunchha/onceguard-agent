@@ -64,7 +64,9 @@ def canonicalise_intent(value: Any) -> Any:
     format characters (BOM, zero-width space, word joiner), case-folds
     strings and dict keys, Unicode-normalises (NFC, so composed and decomposed
     accents match), normalises numbers (100.0 == 100,
-    Decimal("499.00") == 499), tags bytes/bytearray by exact content
+    Decimal("499.00") == 499, including numeric dict keys, so
+    {1: ...} == {1.0: ...} == {"1": ...} while {True: ...} stays
+    distinct), tags bytes/bytearray by exact content
     (hex, so b"abc" cannot collide with the string "b'abc'" through a
     str() fallback), keys aware datetimes by instant (converted to
     UTC, so 10:00+05:30 == 04:30Z; naive datetimes key as written,
@@ -100,6 +102,26 @@ def canonicalise_intent(value: Any) -> Any:
                 # in; the tagged JSON form also keeps it distinct
                 # from a plain string field of the same spelling.
                 key = canonical_json(canonicalise_intent(k))
+            elif isinstance(k, bool):
+                # JSON true is not the number 1: a bool field name
+                # keys as "true"/"false", never as "1"/"0" (bool is
+                # an int subclass, so this must precede the numeric
+                # branch below).
+                key = _canonical_str(str(k))
+            elif isinstance(k, (int, float, Decimal)):
+                # A numeric field name canonicalises like a numeric
+                # value: {1: ...}, {1.0: ...} and
+                # {Decimal("1.00"): ...} are one field re-typed, not
+                # three intents — str() keyed them "1"/"1.0"/"1.00",
+                # so a re-typed retry could execute twice. The
+                # canonical number lands on its JSON string spelling
+                # ("1", "1.5"), which is how the same field arrives
+                # over JSON/MCP anyway; a high-precision Decimal key
+                # keeps its exact tagged form, distinct from its
+                # float rounding and from the same digits as a string.
+                canon_k = canonicalise_intent(k)
+                key = (canonical_json(canon_k)
+                       if isinstance(canon_k, dict) else str(canon_k))
             else:
                 key = _canonical_str(str(k))
             if _volatile_key(key) in _VOLATILE_KEYS:

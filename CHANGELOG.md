@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — 2026-12-31
+- Numeric dict-key canonicalisation fix: numeric values normalised
+  (`1 == 1.0 == Decimal("1.00")`) but numeric field names went
+  through `str()`, so `{1: …}`, `{1.0: …}` and
+  `{Decimal("1.00"): …}` keyed as three intents — a retry with the
+  field name re-typed could execute twice. Numeric keys now
+  canonicalise like numeric values and land on their JSON string
+  spelling (`"1"`, `"1.5"`), which is how the same field arrives
+  over JSON/MCP anyway; a bool key stays `"true"`/`"false"`, never
+  `1`/`0`, and a high-precision Decimal key keeps its exact tagged
+  digits instead of collapsing onto its float rounding or the same
+  digits as a string. Honest caveat: keys change for intents with
+  float/Decimal field names, so records written by older versions
+  for such intents will not match new keys; int and string field
+  names (and all JSON-like intents) are unchanged. 76 tests.
+
 ## Unreleased — 2026-12-30
 - Datetime/date canonicalisation fix: datetimes fell through to
   `canonical_json`'s `default=str`, so the same instant spelled in
