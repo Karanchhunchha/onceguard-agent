@@ -39,7 +39,10 @@
   spelling, aware datetimes key by instant in UTC so
   `10:00+05:30` == `04:30Z` while naive datetimes key as written
   with no zone assumed and dates tag separately from their ISO
-  string and from midnight datetime; 2026-12-24/25/26/27/28/29/30/31).
+  string and from midnight datetime, and Enum members key by their
+  value so `Currency.INR` == `"inr"`, its JSON/MCP spelling, as a
+  value and as a field name; 2026-12-24/25/26/27/28/29/30/31,
+  2027-01-01).
   Keys
   for unpadded all-lowercase JSON-like intents without invisible
   format characters or non-snake_case volatile fields are unchanged;

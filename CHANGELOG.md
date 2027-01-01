@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — 2027-01-01
+- Enum canonicalisation fix: a plain `Enum` member is not a
+  str/int subclass, so it fell through to `canonical_json`'s
+  `default=str` and keyed as `"Currency.INR"`, while the same
+  intent arriving over JSON/MCP carries its value `"inr"` — a
+  retry re-expressed as JSON keyed as a new intent and could
+  execute twice. (`IntEnum`/`StrEnum` already merged via their
+  int/str value; plain `Enum` is the common case.) Enum members
+  now canonicalise as their value, recursively, as values and as
+  field names (`{Currency.INR: …}` is the `"inr"` field). Honest
+  caveat: keys change for intents containing plain-Enum values or
+  field names, so records written by older versions for such
+  intents will not match new keys; JSON-like intent keys are
+  unchanged. 77 tests.
+
 ## Unreleased — 2026-12-31
 - Numeric dict-key canonicalisation fix: numeric values normalised
   (`1 == 1.0 == Decimal("1.00")`) but numeric field names went

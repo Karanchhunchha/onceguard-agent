@@ -1,6 +1,7 @@
 import os
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from enum import Enum, IntEnum, StrEnum
 import tempfile
 import threading
 import unittest
@@ -235,6 +236,47 @@ class TestIntentKey(unittest.TestCase):
             intent_key("charge", {precise: 5}),
             intent_key("charge",
                        {Decimal("0.1234567890123456780"): 5}))
+
+    def test_enum_intent_keyed_by_value_not_repr(self):
+        # A plain Enum member fell through to canonical_json's
+        # default=str, keying as "Currency.INR", while the same
+        # intent arriving over JSON/MCP carries its value "inr" —
+        # a retry re-expressed as JSON keyed as new and could
+        # execute twice. (IntEnum/StrEnum already merged, being
+        # int/str subclasses; plain Enum is the common case.)
+        # An Enum now canonicalises as its value, exactly like
+        # the JSON spelling, as a value and as a field name.
+        class Currency(Enum):
+            INR = "inr"
+            USD = "usd"
+
+        class Priority(IntEnum):
+            HIGH = 3
+
+        class Channel(StrEnum):
+            EMAIL = "email"
+
+        base = intent_key("charge", {"currency": Currency.INR,
+                                     "amount": 499})
+        self.assertEqual(
+            intent_key("charge", {"currency": "inr", "amount": 499}),
+            base)
+        self.assertEqual(
+            intent_key("charge", {"currency": "INR", "amount": 499}),
+            base)
+        self.assertNotEqual(
+            intent_key("charge", {"currency": Currency.USD,
+                                  "amount": 499}), base)
+        self.assertEqual(intent_key("charge", {"p": Priority.HIGH}),
+                         intent_key("charge", {"p": 3}))
+        self.assertEqual(intent_key("charge", {"c": Channel.EMAIL}),
+                         intent_key("charge", {"c": "email"}))
+        # Field names too: {Currency.INR: ...} is the "inr" field,
+        # and an IntEnum field name lands on its JSON spelling "3".
+        self.assertEqual(intent_key("charge", {Currency.INR: 499}),
+                         intent_key("charge", {"inr": 499}))
+        self.assertEqual(intent_key("charge", {Priority.HIGH: 499}),
+                         intent_key("charge", {"3": 499}))
 
 
 class TestLedger(unittest.TestCase):

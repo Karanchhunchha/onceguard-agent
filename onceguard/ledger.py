@@ -70,12 +70,24 @@ def canonicalise_intent(value: Any) -> Any:
     (hex, so b"abc" cannot collide with the string "b'abc'" through a
     str() fallback), keys aware datetimes by instant (converted to
     UTC, so 10:00+05:30 == 04:30Z; naive datetimes key as written,
-    no zone assumed) and dates as their own tagged value, and sorts
-    dict keys. Sets/frozensets
+    no zone assumed), dates as their own tagged value, and Enum
+    members as their value (Currency.INR == "inr", its JSON/MCP
+    spelling), and sorts dict keys. Sets/frozensets
     become sorted lists (str(set) order varies across processes, which
     would break restart dedupe); list order is preserved (order can
     matter for batches).
     """
+    if isinstance(value, Enum):
+        # A plain Enum member is not a str/int subclass, so it fell
+        # through to canonical_json's default=str and keyed as
+        # "Currency.INR", while the same intent arriving over
+        # JSON/MCP carries its value "inr" — a retry re-expressed
+        # as JSON keyed as new and could execute twice. IntEnum and
+        # StrEnum already merged via their int/str value; plain
+        # Enum, the common case, now canonicalises as its value
+        # too (recursively, so tuple/Decimal/datetime values keep
+        # their own canonical forms).
+        return canonicalise_intent(value.value)
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         for k, v in sorted(value.items(), key=lambda kv: str(kv[0])):
@@ -91,6 +103,11 @@ def canonicalise_intent(value: Any) -> Any:
             # (msgpack/Redis-style) decodes as UTF-8 when it can, so
             # b"Amount" is the same field as "amount" instead of the
             # repr "b'amount'"; non-UTF-8 keys keep the str() form.
+            # An Enum field name unwraps to its value first, so
+            # {Currency.INR: ...} is the "inr" field and an IntEnum
+            # name lands on its JSON spelling, not "Priority.HIGH".
+            while isinstance(k, Enum):
+                k = k.value
             if isinstance(k, (bytes, bytearray)):
                 try:
                     k = bytes(k).decode("utf-8")
