@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — 2027-01-02
+- UUID spelling canonicalisation fix: a UUID object and its plain
+  string merged (via `str()`), but the braced `"{...}"` spelling
+  Windows/Java emit and the `"urn:uuid:..."` spelling keyed as
+  different intents — a retry carrying the same customer/order id
+  re-expressed in one of those forms could execute twice. Those
+  two unambiguous spellings now canonicalise to the plain form, as
+  values and as field names (folding two spellings of one field
+  with different values fails closed, like other key folds), and
+  UUID objects canonicalise explicitly instead of relying on
+  `canonical_json`'s `default=str`. Deliberate boundary: the bare
+  32-hex form does NOT merge — it is indistinguishable from a
+  hash/token string, and merging it could block a distinct intent
+  as a false duplicate. Honest caveat: keys change for intents
+  carrying a braced/URN UUID spelling, so records written by older
+  versions for such intents will not match new keys; plain-UUID
+  and all other intent keys are unchanged. 78 tests.
+
 ## Unreleased — 2027-01-01
 - Enum canonicalisation fix: a plain `Enum` member is not a
   str/int subclass, so it fell through to `canonical_json`'s

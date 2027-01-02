@@ -5,6 +5,7 @@ from enum import Enum, IntEnum, StrEnum
 import tempfile
 import threading
 import unittest
+import uuid
 
 from onceguard import (AmbiguousOutcome, DefiniteFailure, DuplicateBlocked,
                        IntentLedger, IntentState, OnceGuard, UnknownOutcome,
@@ -277,6 +278,45 @@ class TestIntentKey(unittest.TestCase):
                          intent_key("charge", {"inr": 499}))
         self.assertEqual(intent_key("charge", {Priority.HIGH: 499}),
                          intent_key("charge", {"3": 499}))
+
+
+    def test_uuid_spelling_variants_same_key(self):
+        # A UUID object and its plain string already merged (via
+        # str()), but the braced "{...}" spelling Windows/Java emit
+        # and the "urn:uuid:..." spelling keyed as different
+        # intents -- a retry carrying the same customer/order id
+        # re-expressed in one of those forms could execute twice.
+        # Those two spellings are unambiguously UUIDs, so they now
+        # canonicalise to the plain form, as values and field names.
+        # The bare 32-hex form deliberately does NOT merge: it is
+        # indistinguishable from a hash/token string, and merging it
+        # could block a distinct intent as a false duplicate.
+        u = uuid.UUID("550e8400-e29b-41d4-a716-446655440000")
+        base = intent_key("charge", {"customer": u, "amount": 499})
+        for spelling in (str(u), str(u).upper(), "{" + str(u) + "}",
+                         "{" + str(u).upper() + "}", u.urn,
+                         "URN:UUID:" + str(u).upper()):
+            self.assertEqual(
+                intent_key("charge", {"customer": spelling,
+                                      "amount": 499}), base, spelling)
+        self.assertNotEqual(
+            intent_key("charge", {"customer": u.hex, "amount": 499}),
+            base)
+        other = uuid.UUID("550e8400-e29b-41d4-a716-446655440001")
+        self.assertNotEqual(
+            intent_key("charge", {"customer": "{" + str(other) + "}",
+                                  "amount": 499}), base)
+        # Not a UUID at all: braces alone do not trigger anything.
+        self.assertEqual(canonicalise_intent({"x": "{not-a-uuid}"}),
+                         {"x": "{not-a-uuid}"})
+        # Field names too, and folding two spellings of one field
+        # with different values fails closed like other key folds.
+        self.assertEqual(intent_key("charge", {"{" + str(u) + "}": 499}),
+                         intent_key("charge", {str(u): 499}))
+        self.assertEqual(intent_key("charge", {u: 499}),
+                         intent_key("charge", {str(u): 499}))
+        with self.assertRaises(ValueError):
+            intent_key("charge", {"{" + str(u) + "}": 1, str(u): 2})
 
 
 class TestLedger(unittest.TestCase):

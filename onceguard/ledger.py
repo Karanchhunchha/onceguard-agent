@@ -11,10 +11,12 @@ A COMMITTED / RECONCILED_COMMITTED intent can never execute again.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 import time
 import unicodedata
+import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from dataclasses import dataclass
@@ -72,7 +74,10 @@ def canonicalise_intent(value: Any) -> Any:
     UTC, so 10:00+05:30 == 04:30Z; naive datetimes key as written,
     no zone assumed), dates as their own tagged value, and Enum
     members as their value (Currency.INR == "inr", its JSON/MCP
-    spelling), and sorts dict keys. Sets/frozensets
+    spelling), UUIDs in their plain spelling (the braced "{...}"
+    and "urn:uuid:..." forms are the same id, not a new intent;
+    the bare 32-hex form is left alone, it is indistinguishable
+    from a hash/token string), and sorts dict keys. Sets/frozensets
     become sorted lists (str(set) order varies across processes, which
     would break restart dedupe); list order is preserved (order can
     matter for batches).
@@ -88,6 +93,13 @@ def canonicalise_intent(value: Any) -> Any:
         # too (recursively, so tuple/Decimal/datetime values keep
         # their own canonical forms).
         return canonicalise_intent(value.value)
+    if isinstance(value, uuid.UUID):
+        # Plain spelling, explicitly: relying on canonical_json's
+        # default=str happened to merge a UUID object with its
+        # string form, but left canonicalise_intent returning the
+        # object itself and gave the braced/URN string spellings
+        # (below) nothing to merge onto.
+        return str(value)
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         for k, v in sorted(value.items(), key=lambda kv: str(kv[0])):
@@ -210,14 +222,32 @@ def canonicalise_intent(value: Any) -> Any:
 # Indic and Persian script (and emoji sequences).
 _INVISIBLE_FORMAT = {0xFEFF: None, 0x200B: None, 0x2060: None}
 
+# The two unambiguous non-plain UUID spellings: braced (Windows/Java)
+# and URN. Both are whole-string, exact-shape matches on the already
+# case-folded text. The bare 32-hex form is deliberately absent: it
+# is indistinguishable from a hash/token string, so merging it onto
+# the hyphenated form could block a distinct intent as a duplicate.
+_UUID_SPELLING = re.compile(
+    r"^(?:\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}"
+    r"|urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}"
+    r"-[0-9a-f]{12})$")
+
 
 def _canonical_str(value: str) -> str:
     # NFC before and after casefold: casefold can itself emit
     # decomposed sequences (e.g. 'İ' -> 'i̇').
     folded = unicodedata.normalize("NFC", value).casefold()
     folded = folded.translate(_INVISIBLE_FORMAT)
-    return unicodedata.normalize(
+    folded = unicodedata.normalize(
         "NFC", " ".join(folded.strip().split()))
+    if _UUID_SPELLING.match(folded):
+        # Same id, re-expressed: "{550e...}" / "urn:uuid:550e..."
+        # must key as the plain "550e..." a JSON/MCP retry carries,
+        # or the retry looks like a new intent and can execute
+        # twice. Applies to values and dict keys alike, since both
+        # canonicalise through here.
+        return str(uuid.UUID(folded))
+    return folded
 
 
 def intent_key(tool: str, intent: Any, scope: str = "default") -> str:

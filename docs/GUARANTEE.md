@@ -41,8 +41,11 @@
   with no zone assumed and dates tag separately from their ISO
   string and from midnight datetime, and Enum members key by their
   value so `Currency.INR` == `"inr"`, its JSON/MCP spelling, as a
-  value and as a field name; 2026-12-24/25/26/27/28/29/30/31,
-  2027-01-01).
+  value and as a field name, and UUIDs key in their plain spelling
+  so the braced `"{...}"` and `"urn:uuid:..."` forms are the same
+  id as the plain string — while the bare 32-hex form deliberately
+  does not merge, being indistinguishable from a hash/token
+  string; 2026-12-24/25/26/27/28/29/30/31, 2027-01-01/02).
   Keys
   for unpadded all-lowercase JSON-like intents without invisible
   format characters or non-snake_case volatile fields are unchanged;
